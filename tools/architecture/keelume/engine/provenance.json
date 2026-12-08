@@ -1,0 +1,22 @@
+{
+  "upstreamCommit": "e449601d7fd713a297a303f8407d3c2556ebc8ba",
+  "upstreamPath": "tools/architecture",
+  "originals": {
+    "driver.rs": "ee76193d5d565db38ab6ca99dc22161562a4a40aa8953c72fae8955263aea19d",
+    "runner.mjs": "4c02b090f26cda0dd8022866f293b6bb6f206cf598cd5d9dfb4191eb95062a39",
+    "ownership.mjs": "957ebcf45aa50e2711266545a92601b84390dfbdd0d7a1804bc963ec9e2e5ef7",
+    "policy.mjs": "ebef9547e5a94d0de7e9fc738d24d9f5f4f8c2a0945c7c9d2ef22e2ffccc0f0c",
+    "policy.test.mjs": "51d04629c2a3dbd291fb7680fa9dea7e35365ec14cf0642d7c2173daaec3b577"
+  },
+  "copiedWithoutChanges": [
+    "driver.rs",
+    "policy.mjs",
+    "policy.test.mjs"
+  ],
+  "factParserRange": {
+    "source": "runner.mjs",
+    "firstFunction": "definitionOrigins",
+    "lastFunction": "verifyLiveFacts",
+    "sha256": "aff30b99131fbdf499e1bbee849f101901aa2423cf4265a59f0a0dbcb2c61fab"
+  }
+}

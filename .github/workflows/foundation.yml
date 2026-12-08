@@ -1,0 +1,21 @@
+name: Architecture policy
+on:
+  pull_request:
+    paths: ["tools/architecture/keelume/engine/**"]
+  push:
+    paths: ["tools/architecture/keelume/engine/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test tools/architecture/keelume/engine/policy.test.mjs
