@@ -1,6 +1,6 @@
 # Native candidate
 
-The current macOS arm64 candidate contains one executable named `trail`, built from maintenance commit `1b0ab96eda4a09324b95d55bc3cfa36e5a73630a`. It includes the reviewed SQLite backup and ref initialization changes and the Git line-ending fix.
+The local M2 maintenance candidate contains one macOS arm64 executable named `trail`, built from commit `1b0ab96eda4a09324b95d55bc3cfa36e5a73630a`. The following table records its original verification. Current hosted builds use the [three-platform procedure](#hosted-candidates-and-releases).
 
 | Platform | Evidence for this candidate |
 |---|---|
@@ -40,6 +40,18 @@ The receiving procedure unpacks the archive, verifies its bytes and places only 
 
 For a fresh local build, use a separate clean source checkout at the full commit above. Run `python3 tools/package_candidate.py --source "$SOURCE" --commit "$source_commit" --git "$GIT" --out "$work/rebuilt"` from the checkout containing the packaging tools. Add `--offline` when Cargo already has the locked dependencies. Inspect the manifest produced by that build.
 
-## Future native hosts
+## Hosted candidates and releases
 
-The [optional native build workflow](../.github/workflows/native-candidates.yml) accepts a full product commit on manual dispatch. Each runner checks that commit and its native Rust host, then builds the locked source and stages a target-named archive. These jobs can run independently of product pull requests and private project records. A future qualification requires running the unpacked binary and comparing its exchange, ref and Git handoff results on that host.
+Open **Actions → Native candidates and releases → Run workflow**. Select the `main` branch and enter the full SHA of a commit on `main` whose Foundation push run succeeded. The default `publish: false` produces candidates. Each native runner builds the locked source, extracts its own archive, runs `trail --help`, and initializes a fresh SQLite store. The combined Actions artifact is named `trail-candidate-<version>-<commit>` and contains:
+
+| Runner | Archive |
+|---|---|
+| macOS 15 arm64 | `trail-aarch64-apple-darwin.tar.gz` |
+| Ubuntu 24.04 x86-64 | `trail-x86_64-unknown-linux-gnu.tar.gz` |
+| Windows Server 2022 x64 | `trail-x86_64-pc-windows-msvc.zip` |
+
+The fourth file, `SHA256SUMS`, lists the digest of each archive. Extract the combined artifact and run `sha256sum --check SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. On Windows, compare `Get-FileHash -Algorithm SHA256` for the selected archive with its entry.
+
+**Version selection.** The first stable version uses the root Cargo package version of the selected commit, currently `v0.1.0`. Subsequent versions start at the highest published stable release. Select `patch` (default), `minor` or `major`. From `v0.1.0` those choices yield `v0.1.1`, `v0.2.0` and `v1.0.0`. A candidate run previews the version calculated at dispatch time. Multiple candidates can preview the same version and their commit SHAs distinguish them. Package and wire-format declarations keep their own versioning.
+
+**Publication.** When ready to release, dispatch from `main` with `publish: true`. The workflow resolves the version for that run, rebuilds the selected commit, and collects the three smoke-tested archives and their checksums. The publish job verifies the assets on a draft before making the Release available. A rerun of the publish job can resume the same draft using that run's artifacts. Downloads follow the repository's visibility. [Manual workflow](../.github/workflows/native-candidates.yml)

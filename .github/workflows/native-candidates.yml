@@ -1,24 +1,82 @@
-name: Optional native candidate builds
+name: Native candidates and releases
 
 on:
   workflow_dispatch:
     inputs:
       source_commit:
-        description: Full product commit for both native builds
+        description: Full product commit on main that passed Foundation
         required: true
         type: string
+      publish:
+        description: Publish a GitHub Release after all three archives pass
+        type: boolean
+        default: false
+      bump:
+        description: Version increment for publication
+        type: choice
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
 
 permissions:
   contents: read
 
+concurrency:
+  group: native-release-${{ inputs.publish && 'publish' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
+  select:
+    name: Select verified source and version
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      source_commit: ${{ steps.source.outputs.source_commit }}
+      version: ${{ steps.version.outputs.version }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_COMMIT: ${{ inputs.source_commit }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require a successful main-branch Foundation run for the exact source
+        id: source
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$SOURCE_COMMIT" "$GITHUB_SHA"
+          conclusion=$(gh api --method GET "repos/$GH_REPO/actions/workflows/foundation.yml/runs" \
+            -f branch=main -f event=push -f head_sha="$SOURCE_COMMIT" -F per_page=1 \
+            --jq '.workflow_runs[0].conclusion')
+          if [[ "$conclusion" != success ]]; then
+            echo "The selected commit needs a successful Foundation push run on main." >&2
+            exit 1
+          fi
+          echo "source_commit=$SOURCE_COMMIT" >> "$GITHUB_OUTPUT"
+      - name: Resolve the stable version
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: python3 tools/release_version.py "$SOURCE_COMMIT" "$BUMP"
+
   build:
     name: Build ${{ matrix.target }}
+    needs: select
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            archive: trail-aarch64-apple-darwin.tar.gz
           - runner: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             archive: trail-x86_64-unknown-linux-gnu.tar.gz
@@ -26,31 +84,120 @@ jobs:
             target: x86_64-pc-windows-msvc
             archive: trail-x86_64-pc-windows-msvc.zip
     env:
-      SOURCE_COMMIT: ${{ inputs.source_commit }}
+      SOURCE_COMMIT: ${{ needs.select.outputs.source_commit }}
       TARGET: ${{ matrix.target }}
+      ARCHIVE: ${{ matrix.archive }}
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.source_commit }}
+          ref: ${{ needs.select.outputs.source_commit }}
           persist-credentials: false
       - name: Check source and native Rust host
-        run: >
-          python -c "import os, subprocess as sp;
-          oid = sp.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip();
-          assert oid == os.environ['SOURCE_COMMIT'], 'Expected the full source commit';
-          assert 'host: ' + os.environ['TARGET'] in sp.check_output(['rustc', '-vV'], text=True).splitlines()"
-      - name: Install the native target
-        run: rustup target add ${{ matrix.target }}
+        shell: python
+        run: |
+          import os
+          import subprocess
+
+          commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          compiler = subprocess.check_output(["rustc", "-vV"], text=True)
+          assert commit == os.environ["SOURCE_COMMIT"], "Unexpected source commit"
+          assert "host: " + os.environ["TARGET"] in compiler.splitlines(), compiler
+
+      - name: Build and archive the macOS binary
+        if: runner.os == 'macOS'
+        run: python3 tools/package_candidate.py --source . --commit "$SOURCE_COMMIT" --git git --out "$RUNNER_TEMP/package"
+
       - name: Build the locked binary
+        if: runner.os != 'macOS'
         run: cargo build --release --locked --target ${{ matrix.target }} --bin trail
+
       - name: Archive the Linux binary
         if: runner.os == 'Linux'
-        run: tar -czf ${{ matrix.archive }} -C target/${{ matrix.target }}/release trail
+        run: |
+          mkdir -p "$RUNNER_TEMP/package"
+          tar -czf "$RUNNER_TEMP/package/$ARCHIVE" -C "target/$TARGET/release" trail
+
       - name: Archive the Windows binary
         if: runner.os == 'Windows'
-        run: Compress-Archive -LiteralPath target/${{ matrix.target }}/release/trail.exe -DestinationPath ${{ matrix.archive }}
+        run: |
+          $package = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/package" -Force
+          Compress-Archive -LiteralPath "target/$env:TARGET/release/trail.exe" -DestinationPath (Join-Path $package.FullName $env:ARCHIVE)
+
+      - name: Run the unpacked executable
+        shell: python
+        run: |
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+          import subprocess
+          import tempfile
+
+          archive = Path(os.environ["RUNNER_TEMP"]) / "package" / os.environ["ARCHIVE"]
+          with tempfile.TemporaryDirectory() as home:
+              root = Path(home)
+              shutil.unpack_archive(archive, root)
+              binary = root / ("trail.exe" if os.name == "nt" else "trail")
+              subprocess.run([binary, "--help"], check=True)
+              store = root / "store"
+              reply = subprocess.check_output([binary, "--store", store, "init"], text=True)
+              assert json.loads(reply) == {"code": "ok"}, reply
+              assert (store / "trail.sqlite3").is_file(), "Missing initialized store"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.archive }}
-          path: ${{ matrix.archive }}
+          name: native-${{ matrix.target }}
+          path: ${{ runner.temp }}/package/${{ matrix.archive }}
           if-no-files-found: error
+          overwrite: true
+
+  collect:
+    name: Collect the three tested archives
+    needs: [select, build]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.select.outputs.version }}
+      SOURCE_COMMIT: ${{ needs.select.outputs.source_commit }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          path: package
+          merge-multiple: true
+      - name: Write release checksums
+        working-directory: package
+        run: |
+          sha256sum trail-aarch64-apple-darwin.tar.gz trail-x86_64-unknown-linux-gnu.tar.gz \
+            trail-x86_64-pc-windows-msvc.zip > SHA256SUMS
+          printf 'Source: `%s`  \nRelease version: `%s`\n' "$SOURCE_COMMIT" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trail-candidate-${{ env.VERSION }}-${{ env.SOURCE_COMMIT }}
+          path: package/
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    name: Publish the verified GitHub Release
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    needs: [select, collect]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: trail-candidate-${{ needs.select.outputs.version }}-${{ needs.select.outputs.source_commit }}
+          path: package
+      - name: Attach verified assets and publish
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.select.outputs.version }}
+          SOURCE_COMMIT: ${{ needs.select.outputs.source_commit }}
+        run: |
+          (cd package && sha256sum --check SHA256SUMS)
+          python3 tools/github_release.py "$VERSION" "$SOURCE_COMMIT" package

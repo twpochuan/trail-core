@@ -125,19 +125,21 @@ def check_settings():
     text = path.read_text()
     trigger = re.search(r"(?ms)^on:[ \t]*\n(.*?)(?=^\S|\Z)", text)
     require(trigger and re.findall(r"(?m)^  ([\w-]+):", trigger.group(1)) == ["workflow_dispatch"],
-            "The future-platform workflow must run only on manual dispatch")
+            "Native packaging must run only on manual dispatch")
     for field in ("actions/checkout@", "persist-credentials: false", "contents: read",
-                  "ref: ${{ inputs.source_commit }}", "runs-on: ${{ matrix.runner }}",
+                  "ref: ${{ needs.select.outputs.source_commit }}", "runs-on: ${{ matrix.runner }}",
                   "cargo build --release --locked --target ${{ matrix.target }}",
-                  "actions/upload-artifact@"):
+                  "tools/package_candidate.py", "Run the unpacked executable",
+                  "actions/upload-artifact@", "path: ${{ runner.temp }}/package/${{ matrix.archive }}"):
         require(field in text, "Missing native workflow setting: " + field)
-    for runner, target, ext in (("ubuntu-24.04", "x86_64-unknown-linux-gnu", ".tar.gz"),
+    for runner, target, ext in (("macos-15", "aarch64-apple-darwin", ".tar.gz"),
+                                ("ubuntu-24.04", "x86_64-unknown-linux-gnu", ".tar.gz"),
                                 ("windows-2022", "x86_64-pc-windows-msvc", ".zip")):
         blocks = re.split(r"(?m)^\s*-\s+runner:\s*", text)
         require(any(b.splitlines()[0].strip() == runner and "target: " + target in b
                     and "trail-" + target + ext in b for b in blocks[1:]),
                 "Missing target and archive on its native runner: " + target)
-    print("PASS deferred platform settings")
+    print("PASS native platform settings")
 
 
 def main():

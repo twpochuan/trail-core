@@ -111,7 +111,7 @@ Complete the real replay and independent readback before the wire choice. Record
 
 Build the native macOS arm64 executable from the clean, accepted handoff commit with locked dependencies and bundled SQLite C. Hash the source archive, lockfile, unpacked binary and delivered archive. Inspect system libraries and execute the exact unpacked binary in a receiving environment whose command path has no Rust toolchain. Exercise event exchange, a competing ref write, durable receipt replay and the real Git handoff. Preserve the package locally.
 
-Retain manual-only native build settings on Linux x86-64 GNU and Windows x64 MSVC. Native builds and receiving checks on those hosts are deferred. A future run needs its own artifact and runtime evidence. Ordinary PR checks operate independently of packaging and private project records. [Local verification and target settings](native-candidate.md)
+M2 acceptance covered the local macOS archive and manual settings for Linux and Windows. The subsequent hosted release workflow builds all three targets on demand and checks each unpacked executable on its native runner. [Packaging and receiving checks](native-candidate.md#hosted-candidates-and-releases)
 
 ## Estimate and later milestones
 

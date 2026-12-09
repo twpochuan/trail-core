@@ -61,7 +61,7 @@ Read the [observed contract handoff and candidate format decision](docs/git-hand
 
 ## Native candidate
 
-The local candidate targets macOS arm64. Extract its archive, then run `./trail --help` or `./trail --store ./my-store init`. Git handoffs need a local Git that accepts `--no-lazy-fetch`. The executable includes SQLite. Linux x86-64 and Windows x64 MSVC have manual build settings for future native verification. [Source, package identity and verification](docs/native-candidate.md)
+The manual native workflow packages macOS arm64, Linux x86-64 GNU and Windows x64 MSVC from one verified commit on `main`. Its default run produces downloadable candidates and a version preview. Maintainers can select publication to attach the three archives and their SHA-256 checksums to a single GitHub Release. Extract your archive and run `trail --help`. The executable includes SQLite. Git handoffs need a local Git that accepts `--no-lazy-fetch`. [Run the workflow and choose a version increment](docs/native-candidate.md#hosted-candidates-and-releases)
 
 ## Contributor checks
 

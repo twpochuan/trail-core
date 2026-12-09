@@ -1,6 +1,6 @@
 # trail-core roadmap
 
-Revised December 9, 2026. The production core supports the first Git handoff. The candidate covers native macOS arm64 and retains manual build settings for two additional hosts. [Observed handoff](docs/git-handoff.md) · [Candidate and platform status](docs/native-candidate.md)
+The production core supports the first Git handoff. The manual native workflow packages macOS arm64, Linux x86-64 GNU and Windows x64 MSVC. [Observed handoff](docs/git-handoff.md) · [Candidate and release procedure](docs/native-candidate.md#hosted-candidates-and-releases)
 
 ## The first workflow
 
