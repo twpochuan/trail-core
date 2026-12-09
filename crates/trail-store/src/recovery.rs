@@ -37,7 +37,8 @@ pub(crate) fn backup(db: &Connection, destination: &Path) -> Result<(), StoreErr
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let temporary = options.open(&scratch).map_err(StoreError::io)?;
+    // Release the reservation handle before SQLite opens the same file for the snapshot.
+    drop(options.open(&scratch).map_err(StoreError::io)?);
     let result = (|| {
         #[cfg(unix)]
         let filename = {
@@ -56,7 +57,11 @@ pub(crate) fn backup(db: &Connection, destination: &Path) -> Result<(), StoreErr
             .as_bytes();
         db.execute("VACUUM INTO CAST(?1 AS TEXT)", [filename])
             .map_err(StoreError::sqlite)?;
-        temporary.sync_all().map_err(StoreError::io)?;
+        OpenOptions::new()
+            .write(true)
+            .open(&scratch)
+            .and_then(|file| file.sync_all())
+            .map_err(StoreError::io)?;
         fs::hard_link(&scratch, &file).map_err(|error| {
             if error.kind() == std::io::ErrorKind::AlreadyExists {
                 StoreError::new("backup_exists", "The destination store already exists")
@@ -65,7 +70,6 @@ pub(crate) fn backup(db: &Connection, destination: &Path) -> Result<(), StoreErr
             }
         })
     })();
-    drop(temporary);
     let cleanup = fs::remove_file(scratch).map_err(StoreError::io);
     result.and(cleanup)
 }

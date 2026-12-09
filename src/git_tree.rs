@@ -36,8 +36,15 @@ pub(super) struct Git {
     pub(super) format: String,
 }
 
+pub(super) fn record_content(bytes: &[u8]) -> &[u8] {
+    bytes
+        .strip_suffix(b"\r\n")
+        .or_else(|| bytes.strip_suffix(b"\n"))
+        .unwrap_or(bytes)
+}
+
 pub(super) fn line(bytes: &[u8]) -> Result<&str, GitError> {
-    let content = bytes.strip_suffix(b"\n").unwrap_or(bytes);
+    let content = record_content(bytes);
     std::str::from_utf8(content).map_err(|_| GitError::new("git_error", "Invalid Git response"))
 }
 
@@ -315,4 +322,16 @@ pub(crate) fn passage(bytes: &[u8], [first, last]: [u64; 2]) -> Option<&[u8]> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::line;
+
+    #[test]
+    fn git_text_accepts_lf_and_crlf_and_preserves_payload_whitespace() {
+        assert_eq!(line(b"sha256\r\n").unwrap(), "sha256");
+        assert_eq!(line(b"sha1\n").unwrap(), "sha1");
+        assert_eq!(line(b"repo \r\r\n").unwrap(), "repo \r");
+    }
 }

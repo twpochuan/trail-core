@@ -251,19 +251,23 @@ impl<'a> Anchor<'a> {
 pub(crate) fn declare(executable: &OsStr, repo: &Path, id: &str) -> Result<(), GitError> {
     let reader = GitReader::bind(executable, repo, Some(id), "HEAD")?;
     let bytes = reader.git.run(&["rev-parse", "--show-toplevel"])?;
-    let raw = bytes.strip_suffix(b"\n").unwrap_or(&bytes);
     #[cfg(unix)]
     let root = {
         use std::os::unix::ffi::OsStrExt;
-        PathBuf::from(OsStr::from_bytes(raw))
+        // A Unix worktree name can end in a literal CR. Git terminates it with LF.
+        PathBuf::from(OsStr::from_bytes(
+            bytes.strip_suffix(b"\n").unwrap_or(&bytes),
+        ))
     };
     #[cfg(not(unix))]
-    let root = PathBuf::from(std::str::from_utf8(raw).map_err(|_| {
-        GitError::new(
-            "unsupported_path_encoding",
-            "Worktree path cannot be represented",
-        )
-    })?);
+    let root = PathBuf::from(
+        std::str::from_utf8(crate::git_tree::record_content(&bytes)).map_err(|_| {
+            GitError::new(
+                "unsupported_path_encoding",
+                "Worktree path cannot be represented",
+            )
+        })?,
+    );
     let dir = root.join(".trail");
     if let Err(e) = fs::create_dir(&dir) {
         if e.kind() != io::ErrorKind::AlreadyExists {

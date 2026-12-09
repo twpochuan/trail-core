@@ -85,7 +85,7 @@ impl Store {
             )
             .map_err(StoreError::sqlite)?;
         projections::ensure_schema(&mut connection)?;
-        refs::ensure_schema(&connection)?;
+        refs::ensure_schema(&mut connection)?;
         Ok(Self {
             connection,
             store_id,

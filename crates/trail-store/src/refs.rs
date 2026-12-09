@@ -6,7 +6,7 @@ use trail_model::{parse_json, valid_coordinate, WireError};
 
 const MAX_GENERATION: i64 = 9_007_199_254_740_991;
 
-pub(crate) fn ensure_schema(connection: &Connection) -> Result<(), StoreError> {
+pub(crate) fn ensure_schema(connection: &mut Connection) -> Result<(), StoreError> {
     let count: i64 = connection.query_row(
         "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('refs', 'ref_receipts')",
         [], |row| row.get(0),
@@ -15,7 +15,7 @@ pub(crate) fn ensure_schema(connection: &Connection) -> Result<(), StoreError> {
         return Ok(());
     }
     let tx = connection
-        .unchecked_transaction()
+        .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(StoreError::sqlite)?;
     tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS refs (
@@ -209,7 +209,7 @@ mod tests {
     fn generation_limit_preserves_receipt_and_refusal_precedence() {
         let mut db = Connection::open_in_memory().unwrap();
         db.execute_batch(crate::SCHEMA).unwrap();
-        ensure_schema(&db).unwrap();
+        ensure_schema(&mut db).unwrap();
         let make = |key, id, generation, target: Value| {
             json!({"op":"cas","ref_key":key,
             "caller":"alex","request_id":id,"expected_generation":generation,"target":target})

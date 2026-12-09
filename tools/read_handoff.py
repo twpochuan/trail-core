@@ -16,7 +16,7 @@ def load_json(path):
     def fields(pairs):
         result = {}
         for name, value in pairs:
-            if name in result or any(not 0x21 <= ord(char) <= 0x7e for char in name):
+            if not name or name in result or any(not 0x21 <= ord(char) <= 0x7e for char in name):
                 raise ValueError("Invalid JSON member name")
             result[name] = value
         return result
@@ -101,7 +101,8 @@ class Repository:
     def kind(self, oid):
         self.require_oid(oid)
         result = self.read("cat-file", "--batch-check=%(objecttype)", data=oid.encode() + b"\n")
-        return None if result == oid.encode() + b" missing\n" else result.strip()
+        record = result.removesuffix(b"\r\n") if result.endswith(b"\r\n") else result.removesuffix(b"\n")
+        return None if record == oid.encode() + b" missing" else record
 
     def file_at(self, commit, path):
         if self.kind(commit) != b"commit":

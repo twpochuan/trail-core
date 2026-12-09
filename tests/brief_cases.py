@@ -181,6 +181,7 @@ def compare_readers(case, coord):
 
 
 def verify_readback(case, h):
+    from wire_fixtures import revision
     first = compare_readers(case, h["decision"])
     assert [p["bytes_hex"] for p in first["passages"]] == [PASSAGE.hex()]
     # Change only the reviewing agent's identity in a new snapshot and
@@ -197,16 +198,25 @@ def verify_readback(case, h):
     assert [p["bytes_hex"] for p in changed["passages"]] == [b"First line.\r\n".hex()]
     assert changed["report"]["evidence"][0]["evidence"] == source
 
+    reader = [sys.executable, ROOT / "tools/read_handoff.py", "--coordinate", case.root / "decision.json",
+              "--repo", case.repo, "--repo-id", REPO_ID, "--at", case.last, "--git", case.git_exe]
+    packet = case.root / "packet.json"
+    modified = json.loads(packet.read_bytes())
+    body = {**changed["decision"]["body"], "parents": [decision["revision_id"]],
+            "annotations": {"example/data": {"": 1}}}
+    modified["events"].append({"body": body, "revision_id": revision(body)})
+    bad_packet = case.root / "empty-key.json"
+    bad_packet.write_text(json.dumps(modified), encoding="utf-8")
+    proc = subprocess.run([*reader, "--packet", bad_packet], capture_output=True)
+    assert proc.returncode and b"Invalid JSON member name" in proc.stderr and not proc.stdout
+
     # Git can report "missing" on stdout and corruption on stderr with exit 0.
     # This loose blob only belongs to this disposable repository.
     blob = changed["passages"][0]["at"]["blob"]
     loose = case.repo / ".git" / "objects" / blob[:2] / blob[2:]
     loose.unlink()
     loose.write_bytes(b"corrupt loose object")
-    proc = subprocess.run([sys.executable, ROOT / "tools/read_handoff.py", "--packet",
-                           case.root / "packet.json", "--coordinate", case.root / "decision.json",
-                           "--repo", case.repo, "--repo-id", REPO_ID, "--at", case.last,
-                           "--git", case.git_exe], capture_output=True)
+    proc = subprocess.run([*reader, "--packet", packet], capture_output=True)
     assert proc.returncode and b"Git read failed" in proc.stderr and not proc.stdout
 
 
