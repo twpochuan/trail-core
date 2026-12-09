@@ -6,16 +6,16 @@ From the repository root, the policy engine can be checked independently:
 node --test tools/architecture/keelume/engine/policy.test.mjs
 ```
 
-Once the production Rust workspace exists, map `native.json` and the module inventory to its source files. The compiler audit builds the bundled driver and collects references to resolved Rust definitions in three separate build directories. Give it a fresh, writable output directory outside the repository:
+The compiler audit builds the bundled driver and collects references to resolved Rust definitions in three separate build directories. Give it a fresh, writable output directory outside the repository:
 
 ```sh
 audit_parent="$(mktemp -d)"
 python3 -B tools/architecture/keelume/upstream_gate.py --project . --output "$audit_parent/receipts" --controls
 ```
 
-The original local audit covered macOS arm64 with Rust 1.97.1, the matching `rustc-dev`, Node.js 22 or later, and Python 3.9 or later. It built offline with the dependencies in the workspace's `Cargo.lock` already cached. The driver script checks the compiler version, commit, and target and reports a missing toolchain as an error. The evidence covers ordinary dev and release builds on that target. Test targets, third-party crate internals, and calls resolved at runtime require separate evidence.
+The local audit covers macOS arm64 with Rust 1.97.1, the matching `rustc-dev`, Node.js 22 or later, and Python 3.9 or later. It builds offline with the dependencies in the workspace's `Cargo.lock` already cached. The driver script checks the compiler version, commit, and target and reports a missing toolchain as an error. The evidence covers ordinary dev and release builds on that target. Test targets, third-party crate internals, and calls resolved at runtime require separate evidence.
 
-The policy inventory records workspace packages, production targets, lexical modules, both build profiles, and permitted reference directions. In the original workspace, the CLI could call the store entry point, while its input parser had no dependency on the store. The store's `refs` module could call `events`, and both could call `error`. The model had no dependency on another workspace package. The audit verifies each file using the hash of the input seen by the compiler. Raw facts record the run ID, target, compiler completion marker, and owners of both ends of each resolved reference. Each target and profile requires exactly one fresh record. Review the inventory when adding a package, target, module, feature, or build configuration. [Policy inventory](native.json)
+The policy inventory records workspace packages, production targets, lexical modules, both build profiles, and permitted reference directions. The CLI calls the store facade. Its input parser has no dependency on the store. The store's `refs` module can call `events`, and both can call `error`. The model has no dependency on another workspace package. The audit verifies each file using the hash of the input seen by the compiler. Raw facts record the run ID, target, compiler completion marker, and owners of both ends of each resolved reference. Each target and profile requires exactly one fresh record. Review the inventory when adding a package, target, module, feature, or build configuration. [Policy inventory](native.json)
 
 Two controls add references in separate copies of the workspace. Both copies still compile. In the first, the input parser references the store entry point directly. The audit must report exactly one forbidden edge in an acyclic graph. In the second, `events` references a handler in `refs`, creating a cycle with the existing reference from `refs` to `events`. The audit must report one forbidden edge, two edges belonging to the cycle, and the named two-module strongly connected component. A missing, extra, or different violation in either profile fails the audit.
 

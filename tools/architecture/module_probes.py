@@ -52,8 +52,9 @@ def add_probe(work, policy, package, rule, module, metadata):
     original = work / rule["directory"] / "src"
     for item in selected:
         shutil.copyfile(original / f"{item}.rs", src / f"{item}.rs")
+    prelude = "#![no_std]\nextern crate alloc;\n" if package == "trail-model" else ""
     (src / "lib.rs").write_text("#![allow(dead_code, unused_imports)]\n"
-                                 + "".join(f"mod {item};\n" for item in selected), encoding="utf-8")
+                                 + prelude + "".join(f"mod {item};\n" for item in selected), encoding="utf-8")
 
     # For these shallow public APIs a whole external crate is either available or absent.
     # More granular external restrictions continue to require compiler ownership facts.
@@ -129,7 +130,7 @@ def check(offline):
         parser_probe = "probe-trail-core-input"
         for source in (work / "src/input.rs", work / "probes" / parser_probe / "src/input.rs"):
             with source.open("a", encoding="utf-8") as f:
-                f.write("\n#[allow(dead_code)] fn forbidden_store_access() { let _entry = trail_store::run; }\n")
+                f.write("\n#[allow(dead_code)] fn forbidden_store_access() { let _entry = trail_store::Store::open; }\n")
         for profile in ("dev", "release"):
             cargo(work, ["check", "-p", "trail-core", "--bin", "trail", "--profile", profile], offline)
             cargo(work, ["check", "-p", parser_probe, "--profile", profile, "--message-format=json"],

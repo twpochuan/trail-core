@@ -1,15 +1,31 @@
-name: Architecture policy
-on:
-  pull_request:
-    paths: ["tools/architecture/keelume/engine/**"]
-  push:
-    paths: ["tools/architecture/keelume/engine/**"]
+name: Foundation
+
+on: [pull_request, push]
 
 permissions:
   contents: read
 
 jobs:
+  production:
+    name: Production checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Build each production package
+        run: |
+          cargo build --locked -p trail-model
+          cargo build --locked -p trail-store
+          cargo build --locked -p trail-core
+      - run: python3 tests/wire_fixtures.py --bin target/debug/trail
+      - run: python3 tools/architecture/lines.py --controls
+
   policy:
+    name: Portable architecture
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -19,3 +35,24 @@ jobs:
         with:
           node-version: "22"
       - run: node --test tools/architecture/keelume/engine/policy.test.mjs
+      - run: cargo fetch --locked
+      - run: python3 tools/architecture/check.py --controls --offline
+      - run: python3 tools/architecture/module_probes.py --offline
+      - run: python3 tools/architecture/public_api.py --controls --offline
+
+  native:
+    name: Native compiler audit
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Prepare the pinned arm64 compiler and locked dependency cache
+        run: |
+          test "$(uname -m)" = arm64
+          rustup component add rustc-dev
+          cargo fetch --locked --target aarch64-apple-darwin
+      - run: python3 tools/architecture/keelume/upstream_gate.py --project . --output "$RUNNER_TEMP/trail-audit" --controls

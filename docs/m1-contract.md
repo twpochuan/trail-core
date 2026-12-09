@@ -25,7 +25,7 @@ The hashed body has exactly eight required members: `format`, `object`, `origin`
 | `origin` | An object with exactly `type` (`human` or `agent`) and `actor_id` (a nonempty string) naming this revision's author. |
 | `kind` | A required top-level string of the form `<namespace>/<type>`. Each component matches the full pattern `[a-z][a-z0-9_-]*`. The creation sets the object's domain type. Later revisions retain it. Readers can preserve unfamiliar domain types. |
 | `parents` | An array of revision ID strings. Each has the syntax `sha256:` followed by exactly 64 lowercase hex digits. See ancestry rules below. |
-| `text`, `annotations` | `text` is a string and may be empty. `annotations` is an object, possibly empty. Application keys are namespaced, and all nested values obey the canonical JSON profile. The Git client uses `core/anchors` for an array of anchor records and `brief/alias` for one human-readable alias string. |
+| `text`, `annotations` | `text` is a string and may be empty. `annotations` is an object, possibly empty. Immediate annotation names use `<namespace>/<key>`. Each component matches `[a-z][a-z0-9_-]*` in full. Nested member names follow the visible-ASCII rule and all nested values obey the canonical JSON profile. The Git client uses `core/anchors` for an array of anchor records and `brief/alias` for one human-readable alias string. |
 | `edges` | An array, possibly empty. The enclosing revision is the source of every edge. The only members are `verb` and `to`, both required. The coordinate in `to` pins the destination. Edge annotations and additional members are invalid in this wire revision. |
 
 ### Schema for the edges field

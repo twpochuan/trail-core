@@ -188,10 +188,10 @@ def control_checkout(project, output, role):
         shutil.copytree(project / name, copy / name)
     if role == "forbidden":
         target = copy / "src/input.rs"
-        line = "fn architecture_control() { let _entry = trail_store::run; }"
+        line = "fn architecture_control() { let _entry = trail_store::Store::open; }"
     else:
         target = copy / "crates/trail-store/src/events.rs"
-        line = "fn architecture_control() { let _entry = crate::refs::handle; }"
+        line = "fn architecture_control() { let _entry = crate::refs::resolve_target; }"
     with target.open("a", encoding="utf-8") as handle:
         handle.write("\n#[allow(dead_code)]\n" + line + "\n")
     return copy

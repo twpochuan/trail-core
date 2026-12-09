@@ -47,7 +47,19 @@
       "crate": "trail_model",
       "entry": "src/lib.rs",
       "layers": {
-        "": []
+        "": [
+          "event",
+          "anchor",
+          "wire"
+        ],
+        "event": [
+          "anchor",
+          "wire"
+        ],
+        "anchor": [
+          "wire"
+        ],
+        "wire": []
       }
     }
   },
@@ -330,7 +342,9 @@
   "externalOwners": {
     "trail::input": [],
     "trail": [
-      "trail_store"
+      "trail_store",
+      "trail_store::events",
+      "trail_store::error"
     ],
     "trail_store::error": []
   }

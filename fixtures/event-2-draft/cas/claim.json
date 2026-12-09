@@ -1,0 +1,12 @@
+{
+  "op": "cas",
+  "ref_key": "refs/work/restore",
+  "caller": "alex",
+  "request_id": "A",
+  "expected_generation": 0,
+  "target": {
+    "origin_store_id": "11111111-1111-4111-8111-111111111111",
+    "object_ulid": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+    "revision_id": "sha256:76ea9085539cfd783ae889e8b2e40fb3554a3084e5f38a51b2e0fb5d96865d89"
+  }
+}

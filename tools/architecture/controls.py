@@ -18,22 +18,23 @@ def rejected(action, error, *messages):
         raise RuntimeError(f"Expected rejection containing {messages}")
 
 
-def legal_text(binary, db):
-    def call(**request):
-        result = subprocess.run([binary, db], input=json.dumps(request).encode(),
+def legal_text(binary, store_dir):
+    def call(*args, body=None):
+        result = subprocess.run([binary, "--store", store_dir, *args], input=body,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
-        reply = json.loads(result.stdout)
-        if reply["code"] != "ok":
-            raise RuntimeError(f"public operation failed: {reply}")
-        return reply
+        return json.loads(result.stdout)
 
-    call(op="init", history="demo")
-    event = dict(format="trail-core/text-event/0", history="demo", object="note",
-                 actor="ada", nonce="one", kind="create", parents=[], text="low priority")
-    revision = call(op="put", event=event)["revision"]
-    text = call(op="read_at", history="demo", object="note", revision=revision)["text"]
-    if text != event["text"]:
-        raise RuntimeError(f"policy words changed on write: {text}")
+    call("init")
+    event = {"format": "trail-core/event/2-draft",
+             "object": {"origin_store_id": "11111111-1111-4111-8111-111111111111",
+                        "object_ulid": "01ARZ3NDEKTSV4RRFFQ69G5FAV"},
+             "origin": {"type": "human", "actor_id": "ada"}, "kind": "brief/source",
+             "parents": [], "edges": [], "annotations": {}, "text": "low priority"}
+    coord = call("event", "ingest", "-", body=json.dumps(event).encode())
+    readback = call("event", "get", coord["origin_store_id"], coord["object_ulid"],
+                    "--rev", coord["revision_id"])
+    if readback != event:
+        raise RuntimeError("public event readback differs from the admitted text")
 
 
 def run_controls(root, flags, target, binary, sha_version, checks):
@@ -76,7 +77,7 @@ def run_controls(root, flags, target, binary, sha_version, checks):
             source.write_text(f"{base}\n{code}\n", encoding="utf-8")
             rejected(lambda: checks.compile_target(copy, "trail-model", flags, env), checks.GateError, *diagnostics)
 
-        legal_text(binary, copy / "fresh.db")
+        legal_text(binary, copy / "fresh-store")
         registry_patch(copy, flags, sha_version, checks.resolved_sources, checks.GateError)
     print("OK architecture controls: renamed optional target build reverse edge, dev edge, build script, "
           "direct/aliased file access, unsafe, and accepted low priority text")
