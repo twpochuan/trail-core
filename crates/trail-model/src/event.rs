@@ -19,13 +19,16 @@ pub struct Event {
 
 /// Decode a complete M1 Draft 2 event body and compute its SHA-256 revision ID.
 pub fn decode_event(input: &[u8]) -> Result<Event, WireError> {
-    let value = parse_json(input)?;
+    decode_value(&parse_json(input)?)
+}
+
+pub(super) fn decode_value(value: &Value) -> Result<Event, WireError> {
     let fields = value.as_object().ok_or(InvalidEvent)?;
     if string_field(fields, "format")? != "trail-core/event/2-draft" {
         return Err(WireError::UnsupportedEventFormat);
     }
     let fields = exact_fields(
-        &value,
+        value,
         &[
             "format",
             "object",
@@ -54,7 +57,7 @@ pub fn decode_event(input: &[u8]) -> Result<Event, WireError> {
     validate_edges(&fields["edges"])?;
     validate_annotations(&fields["annotations"])?;
 
-    let canonical = serde_json::to_vec(&value).map_err(|_| InvalidEvent)?;
+    let canonical = serde_json::to_vec(value).map_err(|_| InvalidEvent)?;
     Ok(Event {
         origin_store_id: store_id.into(),
         object_ulid: ulid.into(),
@@ -81,7 +84,7 @@ fn object_key(fields: &Map<String, Value>) -> Result<(&str, &str), WireError> {
     Ok((store_id, ulid))
 }
 
-fn is_revision_id(s: &str) -> bool {
+pub(super) fn is_revision_id(s: &str) -> bool {
     s.strip_prefix("sha256:")
         .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(lower_hex))
 }
@@ -113,6 +116,21 @@ fn parent_ids(value: &Value) -> Result<Vec<String>, WireError> {
     Ok(parents)
 }
 
+fn coordinate(value: &Value) -> Result<(&str, &str, &str), WireError> {
+    let fields = exact_fields(value, &["origin_store_id", "object_ulid", "revision_id"])?;
+    let (origin, object) = object_key(fields)?;
+    let revision = string_field(fields, "revision_id")?;
+    if !is_revision_id(revision) {
+        return Err(InvalidEvent);
+    }
+    Ok((origin, object, revision))
+}
+
+/// Whether a decoded value is precisely a permanent object key and a pinned revision.
+pub fn valid_coordinate(value: &Value) -> bool {
+    coordinate(value).is_ok()
+}
+
 fn validate_edges(value: &Value) -> Result<(), WireError> {
     let mut seen = BTreeSet::new();
     for edge in value.as_array().ok_or(InvalidEvent)? {
@@ -121,13 +139,8 @@ fn validate_edges(value: &Value) -> Result<(), WireError> {
         if !matches!(verb, "cites" | "verifies" | "contradicts") {
             return Err(InvalidEvent);
         }
-        let target = exact_fields(
-            &fields["to"],
-            &["origin_store_id", "object_ulid", "revision_id"],
-        )?;
-        let (store_id, ulid) = object_key(target)?;
-        let revision = string_field(target, "revision_id")?;
-        if !is_revision_id(revision) || !seen.insert((verb, store_id, ulid, revision)) {
+        let (store_id, ulid, revision) = coordinate(&fields["to"])?;
+        if !seen.insert((verb, store_id, ulid, revision)) {
             return Err(InvalidEvent);
         }
     }

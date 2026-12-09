@@ -5,7 +5,9 @@ extern crate alloc;
 
 mod anchor;
 mod event;
+mod packet;
 mod wire;
 
-pub use event::{decode_event, Event};
-pub use wire::WireError;
+pub use event::{decode_event, valid_coordinate, Event};
+pub use packet::{decode_packet, PACKET_FORMAT};
+pub use wire::{parse_json, WireError};

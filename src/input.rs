@@ -6,9 +6,15 @@ pub(crate) const USAGE: &str = "\
 trail [--store DIR] [--json] COMMAND
 
 Commands:
-  init                              Initialize a local store
+  init [--journal wal|delete]        Initialize a local store
   event ingest FILE|-               Ingest one complete Draft 2 event body
-  event get ORIGIN ULID --rev ID    Read the exact immutable revision
+  event import FILE|-               Atomically import an event packet
+  event export                      Export the full verified event history
+  event get ORIGIN ULID [--rev ID]   List current heads or read an exact revision
+  event incoming ORIGIN ULID --rev ID  Find relationships targeting a revision
+  alias lookup FILE|-               Resolve an exact string annotation
+  ref get KEY                       Read the local ref generation and target
+  ref cas FILE|-                    Apply or replay a conditional ref update
 
 The default store directory is .trail/store.";
 
@@ -19,7 +25,14 @@ pub(crate) struct Options {
 
 pub(crate) enum Command {
     Help,
-    Init,
+    Init(Option<bool>),
+    Import(OsString),
+    Export,
+    Heads(String, String),
+    Incoming(String, String, String),
+    Alias(OsString),
+    RefGet(String),
+    RefCas(OsString),
     Ingest(OsString),
     Get {
         origin: String,
@@ -49,10 +62,36 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options,
             _ => words.push(word),
         }
     }
+    let text = |word: &OsStr| {
+        word.to_str()
+            .map(String::from)
+            .ok_or("expected a UTF-8 argument")
+    };
     let command = match words.as_slice() {
         [] => Command::Help,
         [cmd] if cmd == "help" || cmd == "--help" || cmd == "-h" => Command::Help,
-        [cmd] if cmd == "init" => Command::Init,
+        [cmd] if cmd == "init" => Command::Init(None),
+        [op, flag, journal] if op == "init" && flag == "--journal" => {
+            let wal = match journal.to_str() {
+                Some("wal") => true,
+                Some("delete") => false,
+                _ => return Err("expected --journal wal or delete"),
+            };
+            Command::Init(Some(wal))
+        }
+        [group, op, file] if group == "event" && op == "import" => Command::Import(file.clone()),
+        [group, op] if group == "event" && op == "export" => Command::Export,
+        [group, op, origin, object] if group == "event" && op == "get" => {
+            Command::Heads(text(origin)?, text(object)?)
+        }
+        [group, op, origin, object, flag, rev]
+            if group == "event" && op == "incoming" && flag == "--rev" =>
+        {
+            Command::Incoming(text(origin)?, text(object)?, text(rev)?)
+        }
+        [group, op, file] if group == "alias" && op == "lookup" => Command::Alias(file.clone()),
+        [group, op, key] if group == "ref" && op == "get" => Command::RefGet(text(key)?),
+        [group, op, file] if group == "ref" && op == "cas" => Command::RefCas(file.clone()),
         [group, op, file] if group == "event" && op == "ingest" => Command::Ingest(file.clone()),
         [group, op, origin, object, flag, revision]
             if group == "event" && op == "get" && flag == "--rev" =>

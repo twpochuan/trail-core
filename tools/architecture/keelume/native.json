@@ -29,16 +29,29 @@
         "": [
           "refs",
           "events",
-          "error"
+          "error",
+          "projections",
+          "queries",
+          "recovery"
         ],
         "refs": [
           "events",
           "error"
         ],
         "events": [
+          "error",
+          "projections"
+        ],
+        "error": [],
+        "projections": [
           "error"
         ],
-        "error": []
+        "queries": [
+          "error"
+        ],
+        "recovery": [
+          "error"
+        ]
       }
     },
     "trail-model": {
@@ -50,7 +63,8 @@
         "": [
           "event",
           "anchor",
-          "wire"
+          "wire",
+          "packet"
         ],
         "event": [
           "anchor",
@@ -59,7 +73,11 @@
         "anchor": [
           "wire"
         ],
-        "wire": []
+        "wire": [],
+        "packet": [
+          "event",
+          "wire"
+        ]
       }
     }
   },

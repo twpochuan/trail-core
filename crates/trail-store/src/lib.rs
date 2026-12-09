@@ -2,11 +2,15 @@
 
 mod error;
 mod events;
+mod projections;
+mod queries;
+mod recovery;
 mod refs;
 
 pub use error::StoreError;
 pub use events::StoredRevision;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
+use serde_json::Value;
 use std::path::Path;
 
 const SCHEMA: &str = "
@@ -46,8 +50,19 @@ pub struct Store {
 impl Store {
     /// Initialize an authority or reopen the one already present in the directory.
     pub fn init(dir: &Path) -> Result<Self, StoreError> {
+        Self::init_with_journal(dir, None)
+    }
+
+    /// Set the journal explicitly when requested; new local authorities default to WAL.
+    pub fn init_with_journal(dir: &Path, wal: Option<bool>) -> Result<Self, StoreError> {
         std::fs::create_dir_all(dir).map_err(StoreError::io)?;
         let mut connection = connect(dir, OpenFlags::SQLITE_OPEN_CREATE)?;
+        let initialized: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='authority')",
+            [], |row| row.get(0)).map_err(StoreError::sqlite)?;
+        if let Some(wal) = wal.or_else(|| (!initialized).then_some(true)) {
+            recovery::journal(&connection, wal)?;
+        }
         let tx = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(StoreError::sqlite)?;
@@ -61,7 +76,7 @@ impl Store {
         Self::load(connect(dir, OpenFlags::empty())?)
     }
 
-    fn load(connection: Connection) -> Result<Self, StoreError> {
+    fn load(mut connection: Connection) -> Result<Self, StoreError> {
         let store_id = connection
             .query_row(
                 "SELECT store_id FROM authority WHERE singleton = 1",
@@ -69,6 +84,8 @@ impl Store {
                 |row| row.get(0),
             )
             .map_err(StoreError::sqlite)?;
+        projections::ensure_schema(&mut connection)?;
+        refs::ensure_schema(&connection)?;
         Ok(Self {
             connection,
             store_id,
@@ -82,6 +99,63 @@ impl Store {
     /// Verify and atomically admit one complete event body.
     pub fn ingest(&mut self, raw: &[u8]) -> Result<StoredRevision, StoreError> {
         events::ingest(&mut self.connection, raw)
+    }
+
+    /// Admit all verified packet records in one write transaction.
+    pub fn import_packet(&mut self, input: &[u8]) -> Result<usize, StoreError> {
+        events::import_packet(&mut self.connection, input)
+    }
+
+    pub fn export_packet(&self) -> Result<Value, StoreError> {
+        events::export_packet(&self.connection)
+    }
+
+    pub fn heads(&self, origin: &str, object: &str) -> Result<Value, StoreError> {
+        queries::heads(&self.connection, origin, object)
+    }
+
+    pub fn incoming(
+        &self,
+        origin: &str,
+        object: &str,
+        revision: &str,
+    ) -> Result<Value, StoreError> {
+        queries::incoming(&self.connection, origin, object, revision)
+    }
+
+    pub fn lookup_alias(&self, request: &[u8]) -> Result<Value, StoreError> {
+        let (key, value) = refs::alias_request(request)?;
+        queries::aliases(&self.connection, &key, &value)
+    }
+
+    pub fn anchors(&self, repo: &str, path: &str) -> Result<Value, StoreError> {
+        queries::anchors(&self.connection, repo, path)
+    }
+
+    pub fn brief_for_path(&mut self, repo: &str, path: &str) -> Result<Value, StoreError> {
+        queries::brief_for_path(&mut self.connection, repo, path)
+    }
+
+    pub fn brief_for_object(&mut self, origin: &str, object: &str) -> Result<Value, StoreError> {
+        queries::brief_for_object(&mut self.connection, origin, object)
+    }
+
+    pub fn ref_get(&self, key: &str) -> Result<Value, StoreError> {
+        refs::get(&self.connection, key)
+    }
+
+    pub fn ref_cas(&mut self, request: &[u8]) -> Result<Value, StoreError> {
+        refs::cas(&mut self.connection, request)
+    }
+
+    /// Take a consistent snapshot of committed history, local refs and accepted receipts.
+    pub fn backup(&self, new_directory: &Path) -> Result<(), StoreError> {
+        recovery::backup(&self.connection, new_directory)
+    }
+
+    /// Recompute derived indexes from the immutable event bodies.
+    pub fn rebuild_indexes(&mut self) -> Result<(), StoreError> {
+        projections::rebuild(&mut self.connection)
     }
 
     /// Read the exact canonical bytes at a full coordinate.

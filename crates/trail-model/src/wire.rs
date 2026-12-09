@@ -7,6 +7,9 @@ use serde_json::{Deserializer, Map, Value};
 pub enum WireError {
     InvalidEvent,
     UnsupportedEventFormat,
+    InvalidPacket,
+    UnsupportedPacketFormat,
+    DigestMismatch,
     ResourceLimit,
 }
 
@@ -15,6 +18,9 @@ impl WireError {
         match self {
             Self::InvalidEvent => "invalid_event",
             Self::UnsupportedEventFormat => "unsupported_event_format",
+            Self::InvalidPacket => "invalid_packet",
+            Self::UnsupportedPacketFormat => "unsupported_packet_format",
+            Self::DigestMismatch => "digest_mismatch",
             Self::ResourceLimit => "resource_limit",
         }
     }
@@ -32,8 +38,24 @@ const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 // Bound recursive parsing, serialization, and destruction of the decoded tree.
 const MAX_CONTAINERS: usize = 64;
 
-pub(super) fn parse_json(input: &[u8]) -> Result<Value, WireError> {
-    let mut parser = Parser { rest: input };
+/// Parse the lexical JSON profile shared by events and control requests.
+pub fn parse_json(input: &[u8]) -> Result<Value, WireError> {
+    parse_bounded(input, MAX_CONTAINERS)
+}
+
+pub(super) fn parse_packet_json(input: &[u8]) -> Result<Value, WireError> {
+    // Packet object, records array, and record object wrap the unchanged event body.
+    parse_bounded(input, MAX_CONTAINERS + 3).map_err(|error| match error {
+        WireError::InvalidEvent => WireError::InvalidPacket,
+        other => other,
+    })
+}
+
+fn parse_bounded(input: &[u8], max_depth: usize) -> Result<Value, WireError> {
+    let mut parser = Parser {
+        rest: input,
+        max_depth,
+    };
     let value = parser.value(0)?;
     parser.whitespace();
     if !parser.rest.is_empty() {
@@ -44,6 +66,7 @@ pub(super) fn parse_json(input: &[u8]) -> Result<Value, WireError> {
 
 struct Parser<'a> {
     rest: &'a [u8],
+    max_depth: usize,
 }
 
 fn is_whitespace(byte: u8) -> bool {
@@ -68,7 +91,7 @@ impl Parser<'_> {
     fn value(&mut self, depth: usize) -> Result<Value, WireError> {
         self.whitespace();
         match self.rest.first() {
-            Some(b'{' | b'[') if depth >= MAX_CONTAINERS => Err(WireError::ResourceLimit),
+            Some(b'{' | b'[') if depth >= self.max_depth => Err(WireError::ResourceLimit),
             Some(b'{') => self.object(depth + 1),
             Some(b'[') => self.array(depth + 1),
             Some(b'"') => self.scalar().map(Value::String),

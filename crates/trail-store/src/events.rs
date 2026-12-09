@@ -1,7 +1,9 @@
 use crate::error::StoreError;
+use crate::projections;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
-use std::collections::HashSet;
-use trail_model::{decode_event, Event};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use trail_model::{decode_event, decode_packet, Event, WireError, PACKET_FORMAT};
 
 /// Permanent object key and immutable revision ID of an admitted event.
 #[derive(Debug, PartialEq, Eq)]
@@ -15,11 +17,111 @@ pub(crate) fn ingest(
     connection: &mut Connection,
     raw: &[u8],
 ) -> Result<StoredRevision, StoreError> {
-    let event =
-        decode_event(raw).map_err(|error| StoreError::new(error.code(), error.to_string()))?;
+    let event = decode_event(raw).map_err(wire_error)?;
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(StoreError::sqlite)?;
+    admit_one(&tx, &event)?;
+    tx.commit().map_err(StoreError::sqlite)?;
+    Ok(StoredRevision {
+        origin_store_id: event.origin_store_id,
+        object_ulid: event.object_ulid,
+        revision_id: event.revision_id,
+    })
+}
+
+fn wire_error(error: WireError) -> StoreError {
+    StoreError::new(error.code(), error.to_string())
+}
+
+/// The return value counts novel events actually committed to this authority.
+pub(crate) fn import_packet(connection: &mut Connection, raw: &[u8]) -> Result<usize, StoreError> {
+    let events = decode_packet(raw).map_err(wire_error)?;
+    let order = packet_order(&events)?;
+    let tx = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(StoreError::sqlite)?;
+    let mut inserted = 0;
+    for i in order {
+        inserted += usize::from(admit_one(&tx, &events[i])?);
+    }
+    tx.commit().map_err(StoreError::sqlite)?;
+    Ok(inserted)
+}
+
+/// A single ordered SELECT observes one SQLite snapshot through the last row.
+pub(crate) fn export_packet(connection: &Connection) -> Result<Value, StoreError> {
+    let mut query = connection
+        .prepare("SELECT revision_id, canonical FROM events ORDER BY revision_id")
+        .map_err(StoreError::sqlite)?;
+    let mut rows = query.query([]).map_err(StoreError::sqlite)?;
+    let mut records = Vec::new();
+    while let Some(row) = rows.next().map_err(StoreError::sqlite)? {
+        let id: String = row.get(0).map_err(StoreError::sqlite)?;
+        let bytes: Vec<u8> = row.get(1).map_err(StoreError::sqlite)?;
+        let body: Value = serde_json::from_slice(&bytes)
+            .map_err(|err| StoreError::new("store_database", err.to_string()))?;
+        records.push(json!({"revision_id": id, "body": body}));
+    }
+    Ok(json!({"format": PACKET_FORMAT, "events": records}))
+}
+
+// Dependencies outside the packet are checked against the store inside the writer transaction.
+fn packet_order(events: &[Event]) -> Result<Vec<usize>, StoreError> {
+    let mut first_by_id: HashMap<&str, usize> = HashMap::with_capacity(events.len());
+    let mut unique = Vec::new();
+    for (i, event) in events.iter().enumerate() {
+        if let Some(&other) = first_by_id.get(event.revision_id.as_str()) {
+            identical_or_conflict(&events[other].canonical, &event.canonical)?;
+        } else {
+            first_by_id.insert(&event.revision_id, i);
+            unique.push(i);
+        }
+    }
+    let mut children = vec![Vec::new(); events.len()];
+    let mut dependencies = vec![0usize; events.len()];
+    let mut ready = Vec::new();
+    for &i in &unique {
+        for parent in &events[i].parents {
+            if let Some(&j) = first_by_id.get(parent.as_str()) {
+                children[j].push(i);
+                dependencies[i] += 1;
+            }
+        }
+        if dependencies[i] == 0 {
+            ready.push(i);
+        }
+    }
+    let mut order = Vec::with_capacity(unique.len());
+    while let Some(i) = ready.pop() {
+        order.push(i);
+        for &child in &children[i] {
+            dependencies[child] -= 1;
+            if dependencies[child] == 0 {
+                ready.push(child);
+            }
+        }
+    }
+    if order.len() != unique.len() {
+        return Err(StoreError::new(
+            "ancestry_cycle",
+            "Packet contains a parent cycle",
+        ));
+    }
+    Ok(order)
+}
+
+fn identical_or_conflict(stored: &[u8], incoming: &[u8]) -> Result<(), StoreError> {
+    if stored != incoming {
+        return Err(StoreError::new(
+            "digest_conflict",
+            "Different verified canonical bytes share a revision ID",
+        ));
+    }
+    Ok(())
+}
+
+fn admit_one(tx: &Transaction<'_>, event: &Event) -> Result<bool, StoreError> {
     let existing: Option<Vec<u8>> = tx
         .query_row(
             "SELECT canonical FROM events WHERE revision_id = ?1",
@@ -28,22 +130,12 @@ pub(crate) fn ingest(
         )
         .optional()
         .map_err(StoreError::sqlite)?;
-    match existing {
-        Some(bytes) if bytes != event.canonical => {
-            return Err(StoreError::new(
-                "digest_conflict",
-                "Different canonical bytes share a revision ID",
-            ));
-        }
-        Some(_) => {}
-        None => insert_new(&tx, &event)?,
+    if let Some(bytes) = existing {
+        identical_or_conflict(&bytes, &event.canonical)?;
+        return Ok(false);
     }
-    tx.commit().map_err(StoreError::sqlite)?;
-    Ok(StoredRevision {
-        origin_store_id: event.origin_store_id,
-        object_ulid: event.object_ulid,
-        revision_id: event.revision_id,
-    })
+    insert_new(tx, event)?;
+    Ok(true)
 }
 
 fn insert_new(tx: &Transaction<'_>, event: &Event) -> Result<(), StoreError> {
@@ -79,7 +171,7 @@ fn insert_new(tx: &Transaction<'_>, event: &Event) -> Result<(), StoreError> {
             .execute(params![event.revision_id, parent])
             .map_err(StoreError::sqlite)?;
     }
-    Ok(())
+    projections::index_event(tx, event)
 }
 
 fn check_parents(tx: &Transaction<'_>, event: &Event) -> Result<(), StoreError> {
@@ -180,4 +272,36 @@ pub(crate) fn has_coordinate(
         "SELECT EXISTS (SELECT 1 FROM events WHERE origin_store_id = ?1 AND object_ulid = ?2 AND revision_id = ?3)",
         params![origin, object, revision], |row| row.get(0),
     ).map_err(StoreError::sqlite)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Test the inner decision with supplied identities. A wire-level SHA-256 collision
+    // or cyclic pair of content hashes cannot be manufactured as a normal fixture.
+    fn verified(id: &str, parents: &[&str], bytes: &[u8]) -> Event {
+        Event {
+            origin_store_id: String::new(),
+            object_ulid: String::new(),
+            kind: String::new(),
+            revision_id: id.to_owned(),
+            parents: parents.iter().map(|p| (*p).to_owned()).collect(),
+            canonical: bytes.to_vec(),
+        }
+    }
+
+    #[test]
+    fn packet_order_rejects_cycles_and_conflicting_verified_bytes() {
+        let cycles = [
+            verified("left", &["right"], b"a"),
+            verified("right", &["left"], b"b"),
+        ];
+        assert_eq!(packet_order(&cycles).unwrap_err().code(), "ancestry_cycle");
+        let collision = [verified("same", &[], b"a"), verified("same", &[], b"b")];
+        assert_eq!(
+            packet_order(&collision).unwrap_err().code(),
+            "digest_conflict"
+        );
+    }
 }

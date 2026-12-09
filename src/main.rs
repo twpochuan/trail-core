@@ -10,21 +10,32 @@ use trail_store::{Store, StoreError};
 #[derive(Serialize)]
 struct Failure {
     code: &'static str,
-    message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message: Option<String>,
 }
 
 impl Failure {
     fn new(code: &'static str, message: impl Display) -> Self {
         Self {
             code,
-            message: message.to_string(),
+            message: Some(message.to_string()),
         }
     }
 }
 
 impl From<StoreError> for Failure {
     fn from(error: StoreError) -> Self {
-        Self::new(error.code(), error)
+        match error.code() {
+            "invalid_request"
+            | "request_id_conflict"
+            | "generation_conflict"
+            | "target_not_found"
+            | "generation_exhausted" => Self {
+                code: error.code(),
+                message: None,
+            },
+            _ => Self::new(error.code(), error),
+        }
     }
 }
 
@@ -37,8 +48,8 @@ impl From<io::Error> for Failure {
 fn run(args: Options, output: &mut impl Write) -> Result<(), Failure> {
     match args.command {
         Command::Help => writeln!(output, "{}", input::USAGE)?,
-        Command::Init => {
-            Store::init(&args.store)?;
+        Command::Init(journal) => {
+            Store::init_with_journal(&args.store, journal)?;
             writeln!(output, "{}", serde_json::json!({"code":"ok"}))?;
         }
         Command::Ingest(file) => {
@@ -51,6 +62,32 @@ fn run(args: Options, output: &mut impl Write) -> Result<(), Failure> {
             });
             writeln!(output, "{coordinate}")?;
         }
+        Command::Import(file) => {
+            let count = Store::open(&args.store)?.import_packet(&input::read_input(&file)?)?;
+            writeln!(output, "{}", serde_json::json!({"inserted": count}))?;
+        }
+        Command::Export => writeln!(output, "{}", Store::open(&args.store)?.export_packet()?)?,
+        Command::Heads(origin, object) => writeln!(
+            output,
+            "{}",
+            Store::open(&args.store)?.heads(&origin, &object)?
+        )?,
+        Command::Incoming(origin, object, rev) => writeln!(
+            output,
+            "{}",
+            Store::open(&args.store)?.incoming(&origin, &object, &rev)?
+        )?,
+        Command::Alias(file) => writeln!(
+            output,
+            "{}",
+            Store::open(&args.store)?.lookup_alias(&input::read_input(&file)?)?
+        )?,
+        Command::RefGet(key) => writeln!(output, "{}", Store::open(&args.store)?.ref_get(&key)?)?,
+        Command::RefCas(file) => writeln!(
+            output,
+            "{}",
+            Store::open(&args.store)?.ref_cas(&input::read_input(&file)?)?
+        )?,
         Command::Get {
             origin,
             object,

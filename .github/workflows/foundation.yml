@@ -22,6 +22,7 @@ jobs:
           cargo build --locked -p trail-store
           cargo build --locked -p trail-core
       - run: python3 tests/wire_fixtures.py --bin target/debug/trail
+      - run: python3 tests/store_exchange.py --bin target/debug/trail --group all
       - run: python3 tools/architecture/lines.py --controls
 
   policy:
