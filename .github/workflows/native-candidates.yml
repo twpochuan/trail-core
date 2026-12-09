@@ -1,0 +1,56 @@
+name: Optional native candidate builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Full product commit for both native builds
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            archive: trail-x86_64-unknown-linux-gnu.tar.gz
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            archive: trail-x86_64-pc-windows-msvc.zip
+    env:
+      SOURCE_COMMIT: ${{ inputs.source_commit }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source_commit }}
+          persist-credentials: false
+      - name: Check source and native Rust host
+        run: >
+          python -c "import os, subprocess as sp;
+          oid = sp.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip();
+          assert oid == os.environ['SOURCE_COMMIT'], 'Expected the full source commit';
+          assert 'host: ' + os.environ['TARGET'] in sp.check_output(['rustc', '-vV'], text=True).splitlines()"
+      - name: Install the native target
+        run: rustup target add ${{ matrix.target }}
+      - name: Build the locked binary
+        run: cargo build --release --locked --target ${{ matrix.target }} --bin trail
+      - name: Archive the Linux binary
+        if: runner.os == 'Linux'
+        run: tar -czf ${{ matrix.archive }} -C target/${{ matrix.target }}/release trail
+      - name: Archive the Windows binary
+        if: runner.os == 'Windows'
+        run: Compress-Archive -LiteralPath target/${{ matrix.target }}/release/trail.exe -DestinationPath ${{ matrix.archive }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archive }}
+          path: ${{ matrix.archive }}
+          if-no-files-found: error

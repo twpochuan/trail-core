@@ -93,15 +93,21 @@ Entry comparison requires the blob ID in the tree. Opening a passage also needs 
 
 Machine output exposes the reporting head, evidence coordinate, target, pin, comparison commit where resolved, file result, and review coordinates, authors and stances. Exercise the seven outcomes through the production reader on Git objects. Keep the case of a missing subtree distinct from a deleted path. Include one changed source still cited at its old revision and a fork where only one decision head retains that citation. An import into a fresh store with the same binding and commit must reproduce those facts independent of local row IDs, clocks and presentation.
 
+Use a separate reader to reconstruct the decision body, reporting heads, exact cited revisions, attributed reviews and target pins from the exported packet. It reads the Git objects itself and returns the original passage bytes. Compare both complete observations at the same cut, then reuse the reader on the real handoff. [Independent readback contract](independent-reader.md)
+
 ### WP4. Real handoff and wire freeze
 
 Use the production client on one real handoff with an actual repository history. Start with the shared decision coordinate, discover the review, locate the changed evidence and reopen the historical lines. Record the inputs, steps, first result the reader could act on, elapsed time and any point where the reader needed information outside the tool. The illustrative Git OIDs in the four M1 vectors are for byte verification. Generate separate events from the real commits and blobs for the handoff. Report timings as one observation.
 
 Keep the published Draft 2 examples and digests addressable. The format tag participates in every hash. If a release adopts `trail-core/event/1`, publish separate versioned fixtures, generate S1, D1, R1 and R2 in dependency order, and update all affected edge, parent and sample CAS target coordinates in the new examples. Record which formats the candidate reads and writes. A release decision cannot silently relabel an existing event, pin or receipt.
 
+Complete the real replay and independent readback before the wire choice. Record the binding commit separately when the receiver checks a different comparison commit. [Observed handoff and format decision](git-handoff.md)
+
 ### WP5. Package the verified candidate
 
-Build from a single source commit for macOS arm64, Linux x86-64 and Windows x64 MSVC. Each native runner downloads its artifact and exercises event exchange, a ref write/race/reopen and the Git brief workflow with a capability-checked Git in an environment that needs no Rust toolchain to run the binary. Record the commit, input digest, artifact digest, size, dynamic dependencies and selected Git version. Bundle SQLite C. Exclude external SQLite, Lean and C++ runtimes from the product dependency set. A missing platform or mixed source revision leaves the candidate incomplete. The pinned compiler audit and these three native runtime checks have different coverage.
+Build the native macOS arm64 executable from the clean, accepted handoff commit with locked dependencies and bundled SQLite C. Hash the source archive, lockfile, unpacked binary and delivered archive. Inspect system libraries and execute the exact unpacked binary in a receiving environment whose command path has no Rust toolchain. Exercise event exchange, a competing ref write, durable receipt replay and the real Git handoff. Preserve the package locally.
+
+Retain manual-only native build settings on Linux x86-64 GNU and Windows x64 MSVC. Native builds and receiving checks on those hosts are deferred. A future run needs its own artifact and runtime evidence. Ordinary PR checks operate independently of packaging and private project records. [Local verification and target settings](native-candidate.md)
 
 ## Estimate and later milestones
 
@@ -112,7 +118,6 @@ Build from a single source commit for macOS arm64, Linux x86-64 and Windows x64 
 | WP3. Git reader and brief | 3-4 |
 | WP4. Real handoff and freeze decision | 1-2 |
 | Local handoff subtotal | **9-13** |
-| WP5. Three native packages once runners are available | 4-6 |
-| Candidate total | **13-19** |
+| Original three-host packaging estimate | 4-6, assuming three native runners |
 
-The upper estimates reach the third working week locally and the fourth for native delivery. Runner provisioning and repository-admin access may affect elapsed time. A second independent application triggers X1-X7. New projections can index historical events when those events already contain the necessary facts. New relationships, authority or historical cuts may require additional recorded data and an explicit format or storage migration. M3 addresses long-history recovery and M4 addresses cross-machine arbitration. Lean integration follows stable production semantics as an offline activity. [Expansion criteria](../ROADMAP.md) | [Cross-application behaviors](cross-application.md)
+These estimates describe the original plan. Current packaging acceptance follows the revised WP5 scope above. Hosted branch protection still needs an actual repository and observed PR checks. A second independent application triggers X1-X7. New projections can index historical events when those events already contain the necessary facts. New relationships, authority or historical cuts may require additional recorded data and an explicit format or storage migration. M3 addresses long-history recovery and M4 addresses cross-machine arbitration. Lean integration follows stable production semantics as an offline activity. [Expansion criteria](../ROADMAP.md) | [Cross-application behaviors](cross-application.md)

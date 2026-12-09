@@ -1,6 +1,6 @@
 # trail-core roadmap
 
-Revised December 8, 2026. The project is in protocol design. The first deliverable is a contract two independent readers can interpret. Production work begins with one real Git workflow. Packaging follows once that workflow works with a stable candidate.
+Revised December 9, 2026. The production core supports the first Git handoff. The candidate covers native macOS arm64 and retains manual build settings for two additional hosts. [Observed handoff](docs/git-handoff.md) · [Candidate and platform status](docs/native-candidate.md)
 
 ## The first workflow
 
@@ -30,7 +30,7 @@ The M1 handoff includes the edge schema, four linked event bodies, a two-store a
 | 1 | Create the Rust workspace and apply the retained one-way dependency checker to its actual modules. The CLI calls the store, and the store uses the pure model. | Create, revise and read an object by permanent ID and revision. Conditionally update or clear a ref. |
 | 2 | Implement the three pinned relationships, event exchange and the Git anchor lookup for the first workflow. | From the original coordinate, retrieve a review and its stance. From a Git path, find records with changed file evidence and open the prior version. |
 | 3 | Deliver the thin `trail brief` client against a real Git history. | Complete one handoff task and record the steps and time to the first actionable result. Use observed gaps to prioritize changes. |
-| 4 | Once the contract settles, fix the encoding vectors and package one candidate for macOS arm64, Linux x86-64 and Windows x64 MSVC. | Each platform downloads its own artifact and completes the same write/read workflow. Record the source commit, input digest, artifact digest, size and dependencies. The Rust CLI may bundle SQLite C. Lean and C++ runtimes are excluded from the product. |
+| 4 | Package the accepted handoff source on macOS arm64. Retain manual Linux x86-64 and Windows x64 MSVC build configurations. | Identify the exact source and archive, inspect native dependencies, then unpack the macOS artifact and exercise event exchange, a ref race and the Git handoff. Linux and Windows native builds and receiving checks are deferred. |
 
 Use compilation and dependency checks as part of development. Exercise operations where a mistake could lose data or overwrite a decision, such as two writers competing at one generation. Installation checks start with a candidate package. Performance work follows a workload that affects a user. [Rust dependency checker](tools/architecture/keelume/README.md)
 
@@ -46,4 +46,4 @@ The Lean model captures generation-based publication and acyclicity assumptions.
 
 ## Schedule
 
-Allow **3-5 working days for the M1 contract** with one engineer familiar with Rust, SQLite and Git. Aim for a local version that supports the real Git workflow in **1-2 weeks**. Allow a provisional **4-6 engineering days** for packaging and essential checks once a buildable candidate and three native runners exist. Week three is a delivery review. A v1 decision depends on the integration and actual packages. Draft 2 is the M1 handoff for production implementation.
+The original estimates for one engineer were **3–5 working days for the M1 contract** and **1–2 weeks for the local Git workflow**. The former three-platform packaging estimate assumed three active native runners. Current candidate acceptance requires macOS arm64 execution and retained settings for Linux and Windows. A future platform qualification needs its own native build and runtime observation.

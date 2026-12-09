@@ -59,6 +59,10 @@ The coordinate report lists the object's current heads, exact review targets and
 
 Read the [observed contract handoff and candidate format decision](docs/git-handoff.md) for an example using this repository's own Git history.
 
+## Native candidate
+
+The local candidate targets macOS arm64. Extract its archive, then run `./trail --help` or `./trail --store ./my-store init`. Git handoffs need a local Git that accepts `--no-lazy-fetch`. The executable includes SQLite. Linux x86-64 and Windows x64 MSVC have manual build settings for future native verification. [Source, package identity and verification](docs/native-candidate.md)
+
 ## Contributor checks
 
 Use the pinned Rust toolchain for formatting, Clippy and workspace tests. The architecture audit runs with the matching `rustc-dev` component on its macOS arm64 runner. CI counts physical lines in tracked production Rust sources. `src/main.rs` has a hard limit of 200. If another handwritten production Rust file exceeds 450 lines, explain its responsibilities and whether to split it in the pull request.
