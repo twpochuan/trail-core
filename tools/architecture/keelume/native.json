@@ -15,9 +15,24 @@
       "entry": "src/main.rs",
       "layers": {
         "": [
-          "input"
+          "input",
+          "client"
         ],
-        "input": []
+        "input": [],
+        "client": [
+          "input",
+          "git",
+          "brief",
+          "git_tree"
+        ],
+        "git": [
+          "git_tree"
+        ],
+        "git_tree": [],
+        "brief": [
+          "git",
+          "git_tree"
+        ]
       }
     },
     "trail-store": {
@@ -364,6 +379,14 @@
       "trail_store::events",
       "trail_store::error"
     ],
-    "trail_store::error": []
+    "trail_store::error": [],
+    "trail::git": [],
+    "trail::git_tree": [],
+    "trail::brief": [],
+    "trail::client": [
+      "trail_store",
+      "trail_store::events",
+      "trail_store::error"
+    ]
   }
 }

@@ -1,0 +1,231 @@
+"""Exercise the production handoff and compare an independent reader at the same cut."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO_ID = "950a962c-3b32-4c48-acd3-56e450c1440a"
+GUIDE = "docs/guide.txt"
+OTHER = "docs/check.txt"
+ORIGINAL = b"First line.\r\nReview this line.\r\nFinal line without LF"
+PASSAGE = b"Review this line.\r\nFinal line without LF"
+
+
+def run(argv, *, data=None, cwd=None):
+    proc = subprocess.run(argv, input=data, capture_output=True, cwd=cwd)
+    if proc.returncode:
+        raise AssertionError((argv, proc.returncode, proc.stdout, proc.stderr))
+    return proc.stdout
+
+
+def at_coordinate(coord):
+    return [coord["origin_store_id"], coord["object_ulid"], "--rev", coord["revision_id"]]
+
+
+class Case:
+    def __init__(self, root, binary, git):
+        self.root = root
+        self.repo = root / "repository"
+        self.repo.mkdir()
+        self.binary = binary
+        self.git_exe = git
+        self.store = root / "sender"
+        self.git("init", "-q")
+        self.git("config", "user.name", "Trail reader")
+        self.git("config", "user.email", "reader@example.invalid")
+        self.git("config", "commit.gpgsign", "false")
+        self.git("config", "core.autocrlf", "false")
+        self.cli("repo", "init", REPO_ID)
+        self.cli("init")
+        (self.repo / "docs").mkdir()
+        (self.repo / GUIDE).write_bytes(ORIGINAL)
+        (self.repo / OTHER).write_bytes(b"Independent check.\n")
+        self.first = self.commit("Record the original evidence")
+
+    def git(self, *words):
+        return run([self.git_exe, "-C", self.repo, *words])
+
+    def commit(self, subject):
+        self.git("add", "--all")
+        self.git("commit", "-qm", subject)
+        return self.git("rev-parse", "HEAD").decode().strip()
+
+    def cli(self, *words, body=None, at=None, store=None):
+        args = [self.binary, "--git", self.git_exe, "--repo", self.repo,
+                "--store", store or self.store]
+        if at is not None:
+            args.extend(["--at", at])
+        data = json.dumps(body).encode() if body is not None else None
+        return run([*args, *words], data=data)
+
+    def command(self, *words, **kwargs):
+        return json.loads(self.cli(*words, **kwargs))
+
+    def create(self, op, actor, text, *, at=None, **fields):
+        return self.command("brief", op, "-", body={"actor": actor, "text": text, **fields}, at=at)
+
+    def body(self, coord, store=None):
+        return self.command("event", "get", *at_coordinate(coord), store=store)
+
+    def inspect(self, coord, store=None):
+        return self.command("brief", "check", "--coordinate", "-", body=coord, at=self.last, store=store)
+
+    def path(self, name, store=None):
+        return self.command("brief", "check", "--path", name, at=self.last, store=store)
+
+
+def history(case):
+    source = case.create("source", "alex", "Original source", path=GUIDE, lines=[2, 3])
+    original = case.body(source)
+    anchor = original["annotations"]["core/anchors"][0]
+    # A legacy producer recorded the same anchor twice. Keep one reported finding.
+    duplicate = {**original, "parents": [source["revision_id"]], "annotations": {
+        "core/anchors": [anchor, anchor]}}
+    evidence = case.command("event", "ingest", "-", body=duplicate)
+    decision = case.create("decide", "alex", "Use the original procedure", cites=[evidence])
+    retired = case.create("review", "blair", "Original objection", stance="contradicts", to=decision)
+    (case.repo / GUIDE).write_bytes(b"New first line.\nThis procedure changed.\n")
+    case.last = case.commit("Revise the cited procedure")
+
+    # The source head now anchors a different file. An older immutable edition
+    # remains usable through the specific branch that still cites it.
+    replacement = case.create("source", "alex", "Check another input", path=OTHER, parent=evidence)
+    middle = case.create("decide", "alex", "Indirect source", cites=[replacement])
+    missing = {**decision, "revision_id": "sha256:" + "0" * 64}
+    left = case.create("decide", "alex", "Keep the first procedure", parent=decision,
+                       cites=[evidence, missing])
+    right = case.create("decide", "alex", "Adopt the other check", parent=decision, cites=[middle])
+    confirms = case.create("review", "sam", "Confirmed this exact approach", stance="verifies", to=left)
+    old = case.create("review", "blair", "Challenge the old procedure", stance="contradicts", to=left)
+    current = case.create("review", "blair", "Challenge still applies", stance="contradicts", to=left,
+                          parent=old)
+    return dict(decision=decision, evidence=evidence, left=left, right=right, missing=missing,
+                confirms=confirms, current=current, old=old, retired=retired, anchor=anchor)
+
+
+def same_items(actual, expected):
+    def key(o):
+        return json.dumps(o, sort_keys=True)
+    assert sorted(map(key, actual)) == sorted(map(key, expected)), (actual, expected)
+
+
+def expected_review(head, coord, actor, verb, text):
+    return {"reporting_head": head, "coordinate": coord, "author": {"type": "human", "actor_id": actor},
+            "verb": verb, "to": head, "text": text}
+
+
+def verify_brief(case, h):
+    report = case.inspect(h["decision"])
+    same_items(report["heads"], [h["left"], h["right"]])
+    same_items(report["unresolved"], [{"reporting_head": h["left"], "evidence": h["missing"]}])
+    same_items(report["reviews"], [
+        expected_review(h["left"], h["confirms"], "sam", "verifies", "Confirmed this exact approach"),
+        expected_review(h["left"], h["current"], "blair", "contradicts", "Challenge still applies"),
+    ])
+    anchor = h["anchor"]
+    original_blob = case.git("rev-parse", case.first + ":" + GUIDE).decode().strip()
+    assert anchor == {"target": {"scheme": "git-path", "repo": REPO_ID, "path": GUIDE},
+                      "at": {"commit": case.first, "blob": original_blob,
+                             "object_format": "sha1", "lines": [2, 3]}}
+    # The right branch's indirect citation must produce no evidence row.
+    assert report["evidence"] == [{"reporting_head": h["left"], "evidence": h["evidence"],
+                                  **anchor, "comparison_commit": case.last,
+                                  "result": {"status": "file_changed"}}], report
+    reverse = case.path(GUIDE)
+    assert reverse["heads"] == [h["left"]]
+    for key in ("reviews", "evidence"):
+        same_items(reverse[key], report[key])
+    assert case.cli("brief", "open", "-", body=anchor) == PASSAGE
+    assert case.git("cat-file", "blob", original_blob) == ORIGINAL
+
+    incoming = case.command("event", "incoming", *at_coordinate(h["left"]))
+    assert {(row["source"]["revision_id"], row["current"]) for row in incoming} == {
+        (h["old"]["revision_id"], False), (h["confirms"]["revision_id"], True),
+        (h["current"]["revision_id"], True)}
+    assert case.command("event", "incoming", *at_coordinate(h["decision"]))[0]["source"] == h["retired"]
+    mirror = case.root / "receiver"
+    packet = case.command("event", "export")
+    case.cli("init", store=mirror)
+    case.cli("event", "import", "-", body=packet, store=mirror)
+    assert case.inspect(h["decision"], store=mirror) == report
+    assert case.path(GUIDE, store=mirror) == reverse
+    assert case.body(h["evidence"], store=mirror) == case.body(h["evidence"])
+    return report
+
+
+def compare_readers(case, coord):
+    from handoff_compare import assert_same
+    # Freeze the public inputs before running either reconstruction.
+    packet = case.root / "packet.json"
+    shared = case.root / "decision.json"
+    packet.write_bytes(case.cli("event", "export"))
+    shared.write_text(json.dumps(coord), encoding="utf-8")
+    independent = json.loads(run([
+        sys.executable, ROOT / "tools/read_handoff.py", "--packet", packet, "--coordinate", shared,
+        "--repo", case.repo, "--repo-id", REPO_ID, "--at", case.last, "--git", case.git_exe,
+    ]))
+    report = case.inspect(coord)
+    passages = []
+    for row in report["evidence"]:
+        anchor = {"target": row["target"], "at": row["at"]}
+        passages.append({"reporting_head": row["reporting_head"], "evidence": row["evidence"], **anchor,
+                         "bytes_hex": case.cli("brief", "open", "-", body=anchor).hex()})
+    observed = {"decision": {"coordinate": coord, "body": case.body(coord)}, "report": report,
+                "passages": passages}
+    assert_same(observed, independent)
+    return observed
+
+
+def verify_readback(case, h):
+    first = compare_readers(case, h["decision"])
+    assert [p["bytes_hex"] for p in first["passages"]] == [PASSAGE.hex()]
+    # Change only the reviewing agent's identity in a new snapshot and
+    # verify the changed attribution survives the public exchange.
+    case.create("review", "morgan", "Challenge still applies", parent=h["current"],
+                stance="contradicts", to=h["left"])
+    second = compare_readers(case, h["decision"])
+    assert {r["author"]["actor_id"] for r in second["report"]["reviews"]} == {"morgan", "sam"}
+    assert second["passages"] == first["passages"]
+    # Pin a different part of exactly the same original bytes and compare again.
+    source = case.create("source", "alex", "Opening line", path=GUIDE, lines=[1, 1], at=case.first)
+    decision = case.create("decide", "alex", "Consider the opening line", cites=[source])
+    changed = compare_readers(case, decision)
+    assert [p["bytes_hex"] for p in changed["passages"]] == [b"First line.\r\n".hex()]
+    assert changed["report"]["evidence"][0]["evidence"] == source
+
+    # Git can report "missing" on stdout and corruption on stderr with exit 0.
+    # This loose blob only belongs to this disposable repository.
+    blob = changed["passages"][0]["at"]["blob"]
+    loose = case.repo / ".git" / "objects" / blob[:2] / blob[2:]
+    loose.unlink()
+    loose.write_bytes(b"corrupt loose object")
+    proc = subprocess.run([sys.executable, ROOT / "tools/read_handoff.py", "--packet",
+                           case.root / "packet.json", "--coordinate", case.root / "decision.json",
+                           "--repo", case.repo, "--repo-id", REPO_ID, "--at", case.last,
+                           "--git", case.git_exe], capture_output=True)
+    assert proc.returncode and b"Git read failed" in proc.stderr and not proc.stdout
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bin", required=True, type=Path)
+    parser.add_argument("--git", default=os.environ.get("TRAIL_GIT", "git"))
+    parser.add_argument("--group", choices=("brief", "readback", "all"), default="all")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="trail-brief-") as home:
+        case = Case(Path(home), args.bin.resolve(strict=True), args.git)
+        h = history(case)
+        if args.group in ("brief", "all"):
+            verify_brief(case, h)
+            print("PASS brief: forks, exact citations, current reviews, path lookup and mirror")
+        if args.group in ("readback", "all"):
+            verify_readback(case, h)
+            print("PASS readback: independent reconstruction, changed authorship and passage bytes")
+
+
+if __name__ == "__main__":
+    main()

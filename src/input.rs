@@ -15,15 +15,42 @@ Commands:
   alias lookup FILE|-               Resolve an exact string annotation
   ref get KEY                       Read the local ref generation and target
   ref cas FILE|-                    Apply or replay a conditional ref update
+  repo init UUID                    Write a Git repository identity declaration
+  brief source|decide|review FILE|- Publish a source, decision or attributed review
+  brief check --coordinate FILE|-    Report current heads starting from a revision
+  brief check --path PATH            Find current evidence for a logical path
+  brief open FILE|-                 Write the pinned historical passage as raw bytes
+
+Git options: --repo DIR, --git EXE, --repo-id UUID, --binding REV, --at REV.
 
 The default store directory is .trail/store.";
 
 pub(crate) struct Options {
     pub(crate) store: PathBuf,
     pub(crate) command: Command,
+    pub(crate) git: GitOptions,
+}
+
+pub(crate) struct GitOptions {
+    pub(crate) executable: OsString,
+    pub(crate) repo: PathBuf,
+    pub(crate) id: Option<String>,
+    pub(crate) binding: String,
+    pub(crate) at: String,
+}
+
+pub(crate) enum Brief {
+    Declare(String),
+    Source(OsString),
+    Decide(OsString),
+    Review(OsString),
+    Check(OsString),
+    Path(OsString),
+    Open(OsString),
 }
 
 pub(crate) enum Command {
+    Brief(Brief),
     Help,
     Init(Option<bool>),
     Import(OsString),
@@ -43,6 +70,13 @@ pub(crate) enum Command {
 
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, &'static str> {
     let mut store = None;
+    let mut git = GitOptions {
+        executable: std::env::var_os("TRAIL_GIT").unwrap_or_else(|| "git".into()),
+        repo: ".".into(),
+        id: None,
+        binding: "HEAD".into(),
+        at: "HEAD".into(),
+    };
     let mut words = Vec::new();
     let mut options = true;
     while let Some(word) = args.next() {
@@ -58,6 +92,25 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options,
                     .ok_or("--store needs a directory")?;
                 store = Some(PathBuf::from(path));
             }
+            (true, Some(key @ ("--repo" | "--git" | "--repo-id" | "--binding" | "--at"))) => {
+                let val = args
+                    .next()
+                    .filter(|s| !s.is_empty())
+                    .ok_or("Git option needs a value")?;
+                match key {
+                    "--repo" => git.repo = val.into(),
+                    "--git" => git.executable = val,
+                    "--repo-id" => git.id = Some(val.into_string().map_err(|_| "invalid repo id")?),
+                    "--binding" => {
+                        git.binding = val.into_string().map_err(|_| "invalid binding selector")?
+                    }
+                    _ => {
+                        git.at = val
+                            .into_string()
+                            .map_err(|_| "invalid comparison selector")?
+                    }
+                }
+            }
             (true, Some("--json")) => {}
             _ => words.push(word),
         }
@@ -68,6 +121,21 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options,
             .ok_or("expected a UTF-8 argument")
     };
     let command = match words.as_slice() {
+        [g, cmd, id] if g == "repo" && cmd == "init" => Command::Brief(Brief::Declare(text(id)?)),
+        [g, cmd, f] if g == "brief" => Command::Brief(match cmd.to_str() {
+            Some("source") => Brief::Source(f.clone()),
+            Some("decide") => Brief::Decide(f.clone()),
+            Some("review") => Brief::Review(f.clone()),
+            Some("open") => Brief::Open(f.clone()),
+            _ => return Err("unknown brief operation"),
+        }),
+        [g, cmd, flag, arg] if g == "brief" && cmd == "check" => {
+            Command::Brief(match flag.to_str() {
+                Some("--coordinate") => Brief::Check(arg.clone()),
+                Some("--path") => Brief::Path(arg.clone()),
+                _ => return Err("expected --coordinate or --path"),
+            })
+        }
         [] => Command::Help,
         [cmd] if cmd == "help" || cmd == "--help" || cmd == "-h" => Command::Help,
         [cmd] if cmd == "init" => Command::Init(None),
@@ -110,6 +178,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options,
     Ok(Options {
         store: store.unwrap_or_else(|| PathBuf::from(".trail/store")),
         command,
+        git,
     })
 }
 

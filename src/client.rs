@@ -1,0 +1,220 @@
+use crate::brief;
+use crate::git::{self, GitError, GitReader};
+use crate::input::{read_input, Brief, GitOptions};
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::ffi::OsStr;
+use std::io::{self, Write};
+use std::path::Path;
+use trail_store::{Store, StoreError};
+
+pub(crate) struct ClientError {
+    pub(crate) code: &'static str,
+    pub(crate) message: String,
+}
+
+fn invalid(message: impl Into<String>) -> ClientError {
+    ClientError {
+        code: "invalid_request",
+        message: message.into(),
+    }
+}
+
+impl From<StoreError> for ClientError {
+    fn from(error: StoreError) -> Self {
+        Self {
+            code: error.code(),
+            message: error.to_string(),
+        }
+    }
+}
+
+impl From<GitError> for ClientError {
+    fn from(error: GitError) -> Self {
+        Self {
+            code: error.code,
+            message: error.to_string(),
+        }
+    }
+}
+
+impl From<io::Error> for ClientError {
+    fn from(error: io::Error) -> Self {
+        Self {
+            code: "io_error",
+            message: error.to_string(),
+        }
+    }
+}
+
+fn bind(options: &GitOptions) -> Result<GitReader, GitError> {
+    GitReader::bind(
+        &options.executable,
+        &options.repo,
+        options.id.as_deref(),
+        &options.binding,
+    )
+}
+
+fn read(file: &OsStr) -> Result<Value, ClientError> {
+    Ok(Store::decode_request(&read_input(file)?)?)
+}
+
+fn decode<T: DeserializeOwned>(value: Value) -> Result<T, ClientError> {
+    serde_json::from_value(value).map_err(|err| invalid(err.to_string()))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Source {
+    path: String,
+    lines: Option<[u64; 2]>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Decision {
+    cites: Vec<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Review {
+    stance: String,
+    to: Value,
+}
+
+fn coords(c: &Value) -> Result<(&str, &str, &str), ClientError> {
+    if !Store::is_coordinate(c) {
+        return Err(invalid("Expected a full revision coordinate"));
+    }
+    Ok((
+        c["origin_store_id"].as_str().unwrap(),
+        c["object_ulid"].as_str().unwrap(),
+        c["revision_id"].as_str().unwrap(),
+    ))
+}
+
+fn required(payload: &mut serde_json::Map<String, Value>, key: &str) -> Result<Value, ClientError> {
+    payload
+        .remove(key)
+        .ok_or_else(|| invalid(format!("Missing {key}")))
+}
+
+fn publish(
+    store: &mut Store,
+    options: &GitOptions,
+    kind: &str,
+    raw: Value,
+) -> Result<Value, ClientError> {
+    let Value::Object(mut payload) = raw else {
+        return Err(invalid("Expected an object"));
+    };
+    let actor = required(&mut payload, "actor")?;
+    let actor_type = payload
+        .remove("actor_type")
+        .unwrap_or_else(|| json!("human"));
+    let text = required(&mut payload, "text")?;
+    let mut annotations = json!({});
+    if let Some(alias) = payload.remove("alias") {
+        annotations["brief/alias"] = alias;
+    }
+    let (object, parents) = match payload.remove("parent") {
+        None => (store.new_object_key()?, json!([])),
+        Some(parent) => {
+            let (origin, object, rev) = coords(&parent)?;
+            store.get(origin, object, rev)?;
+            (
+                json!({"origin_store_id":origin,"object_ulid":object}),
+                json!([rev]),
+            )
+        }
+    };
+    let fields = Value::Object(payload);
+    let edges = match kind {
+        "brief/source" => {
+            let req: Source = decode(fields)?;
+            let git = bind(options)?;
+            let anchor = git.pin(&options.at, &req.path, req.lines)?;
+            annotations["core/anchors"] = json!([anchor]);
+            vec![]
+        }
+        "brief/decision" => {
+            let req: Decision = decode(fields)?;
+            req.cites
+                .into_iter()
+                .map(|to| json!({"verb":"cites","to":to}))
+                .collect()
+        }
+        "brief/review" => {
+            let req: Review = decode(fields)?;
+            if !matches!(req.stance.as_str(), "verifies" | "contradicts") {
+                return Err(invalid("Review stance must be verifies or contradicts"));
+            }
+            vec![json!({"verb":req.stance,"to":req.to})]
+        }
+        _ => unreachable!(),
+    };
+    let body = json!({"format":"trail-core/event/2-draft","object":object,
+        "origin":{"type":actor_type,"actor_id":actor},"text":text,"kind":kind,"parents":parents,
+        "annotations":annotations,"edges":edges});
+    let saved = store.ingest(body.to_string().as_bytes())?;
+    Ok(
+        json!({"origin_store_id":saved.origin_store_id,"object_ulid":saved.object_ulid,"revision_id":saved.revision_id}),
+    )
+}
+
+pub(crate) fn run(
+    command: Brief,
+    directory: &Path,
+    options: &GitOptions,
+    out: &mut impl Write,
+) -> Result<(), ClientError> {
+    let result = match command {
+        Brief::Declare(id) => {
+            git::declare(&options.executable, &options.repo, &id)?;
+            json!({"repo_id":id})
+        }
+        Brief::Open(file) => {
+            let anchor = read(&file)?;
+            Store::validate_anchor(&anchor)?;
+            out.write_all(&bind(options)?.open(&anchor)?)?;
+            return Ok(());
+        }
+        Brief::Source(ref file) | Brief::Decide(ref file) | Brief::Review(ref file) => {
+            let kind = match command {
+                Brief::Source(_) => "brief/source",
+                Brief::Decide(_) => "brief/decision",
+                _ => "brief/review",
+            };
+            publish(&mut Store::open(directory)?, options, kind, read(file)?)?
+        }
+        Brief::Check(_) | Brief::Path(_) => {
+            let mut store = Store::open(directory)?;
+            let git = bind(options)?;
+            let (facts, path) = match command {
+                Brief::Check(file) => {
+                    let c = read(&file)?;
+                    let (origin, object, rev) = coords(&c)?;
+                    store.get(origin, object, rev)?;
+                    (store.brief_for_object(origin, object)?, None)
+                }
+                Brief::Path(raw) => {
+                    let path = raw.into_string().map_err(|_| ClientError {
+                        code: "unsupported_path_encoding",
+                        message: "The requested path is not UTF-8".into(),
+                    })?;
+                    (store.brief_for_path(git.id(), &path)?, Some(path))
+                }
+                _ => unreachable!(),
+            };
+            let report = brief::assemble(&facts, &git, &options.at, path.as_deref())?;
+            serde_json::to_writer(&mut *out, &report).map_err(io::Error::other)?;
+            writeln!(out)?;
+            return Ok(());
+        }
+    };
+    writeln!(out, "{result}")?;
+    Ok(())
+}

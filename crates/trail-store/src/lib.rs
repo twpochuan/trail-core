@@ -92,6 +92,67 @@ impl Store {
         })
     }
 
+    /// Decode client input with the same lexical JSON profile as other wire requests.
+    pub fn decode_request(raw: &[u8]) -> Result<Value, StoreError> {
+        trail_model::parse_json(raw).map_err(|error| {
+            StoreError::new(
+                if error == trail_model::WireError::ResourceLimit {
+                    "resource_limit"
+                } else {
+                    "invalid_request"
+                },
+                error.to_string(),
+            )
+        })
+    }
+
+    /// Check the shape of a Git anchor before a client opens user-supplied JSON.
+    pub fn validate_anchor(anchor: &Value) -> Result<(), StoreError> {
+        if anchor["target"]["scheme"] != "git-path" {
+            return Err(StoreError::new(
+                "unsupported_scheme",
+                "Expected a git-path anchor",
+            ));
+        }
+        trail_model::validate_anchors(&serde_json::json!([anchor]))
+            .map_err(|error| StoreError::new("invalid_request", error.to_string()))
+    }
+
+    pub fn is_coordinate(value: &Value) -> bool {
+        trail_model::valid_coordinate(value)
+    }
+
+    /// Allocate a ULID with a 48-bit Unix millisecond prefix and 80 random bits.
+    pub fn new_object_key(&self) -> Result<Value, StoreError> {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let millis = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|err| StoreError::new("clock_error", err.to_string()))?
+            .as_millis();
+        if millis >= 1u128 << 48 {
+            return Err(StoreError::new(
+                "clock_error",
+                "ULID timestamp exceeds 48 bits",
+            ));
+        }
+        let entropy: [u8; 10] = self
+            .connection
+            .query_row("SELECT randomblob(10)", [], |row| row.get(0))
+            .map_err(StoreError::sqlite)?;
+        let mut bits = entropy
+            .into_iter()
+            .fold(millis, |v, b| (v << 8) | u128::from(b));
+        let mut name = [0u8; 26];
+        let alphabet = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+        for digit in name.iter_mut().rev() {
+            *digit = alphabet[(bits & 31) as usize];
+            bits >>= 5;
+        }
+        Ok(
+            serde_json::json!({"origin_store_id": self.store_id, "object_ulid": String::from_utf8_lossy(&name)}),
+        )
+    }
+
     pub fn store_id(&self) -> &str {
         &self.store_id
     }

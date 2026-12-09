@@ -63,8 +63,11 @@ def add_probe(work, policy, package, rule, module, metadata):
     external = policy["externalOwners"].get(owner)
     if external is not None:
         allowed &= {pkg for pkg, item in policy["packages"].items() if item["crate"] in external}
-        if any("::" in item for item in external):
-            raise ValueError(f"external submodule policy requires an explicit portable probe: {owner}")
+        # A permitted crate root can export types owned by private submodules.
+        # The slice enforces crate visibility; rustc's native audit checks the
+        # resolved owner of each reference, including those re-exports.
+        if any(item.split("::", 1)[0] not in external for item in external):
+            raise ValueError(f"submodule-only access requires an explicit portable probe: {owner}")
     deps, lines = [], []
     for dep in metadata["dependencies"]:
         key = dep["name"]

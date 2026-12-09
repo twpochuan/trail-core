@@ -23,6 +23,11 @@ jobs:
           cargo build --locked -p trail-core
       - run: python3 tests/wire_fixtures.py --bin target/debug/trail
       - run: python3 tests/store_exchange.py --bin target/debug/trail --group all
+      - name: Check the immutable Git handoff and independent readback
+        run: |
+          git --no-lazy-fetch --version
+          python3 tests/git_cases.py --git git --bin target/debug/trail
+          python3 tests/brief_cases.py --git git --bin target/debug/trail --group all
       - run: python3 tools/architecture/lines.py --controls
 
   policy:

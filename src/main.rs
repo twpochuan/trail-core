@@ -1,3 +1,7 @@
+mod brief;
+mod client;
+mod git;
+mod git_tree;
 mod input;
 
 use input::{Command, Options};
@@ -47,6 +51,8 @@ impl From<io::Error> for Failure {
 
 fn run(args: Options, output: &mut impl Write) -> Result<(), Failure> {
     match args.command {
+        Command::Brief(cmd) => client::run(cmd, &args.store, &args.git, output)
+            .map_err(|error| Failure::new(error.code, error.message))?,
         Command::Help => writeln!(output, "{}", input::USAGE)?,
         Command::Init(journal) => {
             Store::init_with_journal(&args.store, journal)?;

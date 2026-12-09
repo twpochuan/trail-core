@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 use crate::wire::WireError::InvalidEvent;
 use crate::wire::{exact_fields, is_uuid, lower_hex, string_field, WireError};
 
-pub(super) fn validate_anchors(value: &Value) -> Result<(), WireError> {
+pub fn validate_anchors(value: &Value) -> Result<(), WireError> {
     for anchor in value.as_array().ok_or(InvalidEvent)? {
         let fields = anchor.as_object().ok_or(InvalidEvent)?;
         let target = fields.get("target").ok_or(InvalidEvent)?;
