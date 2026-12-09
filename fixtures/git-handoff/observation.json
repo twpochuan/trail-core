@@ -1,0 +1,43 @@
+{
+  "repo_id": "f62bc8a0-e047-4dfc-8ef8-15becf959bd1",
+  "comparison_commit": "dd4ac829911efdafe3d66d817956bf99a36eeee5",
+  "original_commit": "43411648cadc26934595b9758384216d78aae664",
+  "original_blob": "a8c1aaacc9cc20d1d16e8ab288cc1c343a30d3b6",
+  "comparison_blob": "1d4df26743bc680d7a6bc1b98cc854e162e8de07",
+  "path": "docs/m1-contract.md",
+  "lines": [
+    28,
+    28
+  ],
+  "source": {
+    "object_ulid": "01M9CPYFZ06970P2FA0M6YX6BA",
+    "origin_store_id": "85e889b3-2b3c-41fa-8036-c4c12f7bc265",
+    "revision_id": "sha256:97585c81bede7132787ac96d03bb75492f474e220b994b11f523699d982364a8"
+  },
+  "review": {
+    "object_ulid": "01M9CPYG1TFR636JXPHWC5F9DC",
+    "origin_store_id": "85e889b3-2b3c-41fa-8036-c4c12f7bc265",
+    "revision_id": "sha256:a56288b33f7deb89a84277b5cb223486476ce7a51823a40574f30f246ba36dc8"
+  },
+  "author": {
+    "type": "agent",
+    "actor_id": "protocol-reviewer"
+  },
+  "stance": "verifies",
+  "passage_hex": "7c206074657874602c2060616e6e6f746174696f6e7360207c20607465787460206973206120737472696e6720616e64206d617920626520656d7074792e2060616e6e6f746174696f6e736020697320616e206f626a6563742c20706f737369626c7920656d7074792e204170706c69636174696f6e206b65797320617265206e616d657370616365642c20616e6420616c6c206e65737465642076616c756573206f626579207468652063616e6f6e6963616c204a534f4e2070726f66696c652e205468652047697420636c69656e7420757365732060636f72652f616e63686f72736020666f7220616e206172726179206f6620616e63686f72207265636f72647320616e64206062726965662f616c6961736020666f72206f6e652068756d616e2d7265616461626c6520616c69617320737472696e672e207c0a",
+  "recorded_utc": "2026-12-09T06:13:12.922976+00:00",
+  "binding_commit": "cc0ebef8a994c703f512ffa89ca4f475b9914a7f",
+  "reader_source_commit": "cc0ebef8a994c703f512ffa89ca4f475b9914a7f",
+  "receiver": "Fresh receiving agent",
+  "time_to_report_ns": 85018208,
+  "exact_decision_read_ns": 4641333,
+  "report_received_unix_ns": 1796796841188342000,
+  "first_actionable_result": "The first check reported file_changed for docs/m1-contract.md and returned a verifies review from protocol-reviewer on the shared decision. The reviewer wrote that the four published Draft 2 IDs had been recomputed and supported preserving those four identifiers. I took this as a reason to retain those IDs when tightening validation, with separate checks needed before claiming compatibility for further historical inputs. I did not recompute the IDs myself.",
+  "additional_information": "The report supplied the exact coordinates, both commits, logical path, blob and line range. The CLI README explained combining target and at to build brief open input. The decision body provided the author\u2019s precise intent. The two-commit Git diff supplied the actual replacement language. All other required inputs came in the original handoff.",
+  "agreement_utc": "2026-12-09T06:16:18.316476+00:00",
+  "format_decision_utc": "2026-12-09T06:16:52.128830+00:00",
+  "candidate_formats": {
+    "read_write_event": "trail-core/event/2-draft",
+    "import_export_packet": "trail-core/packet/1"
+  }
+}

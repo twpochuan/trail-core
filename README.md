@@ -57,6 +57,8 @@ trail brief open anchor.json
 
 The coordinate report lists the object's current heads, exact review targets and authors, directly cited evidence, and unresolved direct citations. A path report finds the heads that still rely on a matching pin. Each evidence row includes `target` and `at`. Pass those two fields together as `anchor.json` to read the original bytes. A file change concerns the entire blob, including changes outside the cited lines. The event packet and immutable Git objects also suffice to [reconstruct the handoff independently](docs/independent-reader.md).
 
+Read the [observed contract handoff and candidate format decision](docs/git-handoff.md) for an example using this repository's own Git history.
+
 ## Contributor checks
 
 Use the pinned Rust toolchain for formatting, Clippy and workspace tests. The architecture audit runs with the matching `rustc-dev` component on its macOS arm64 runner. CI counts physical lines in tracked production Rust sources. `src/main.rs` has a hard limit of 200. If another handwritten production Rust file exceeds 450 lines, explain its responsibilities and whether to split it in the pull request.
