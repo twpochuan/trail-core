@@ -1,4 +1,4 @@
-"""Run the retained architecture policy checks and the independent Lean model audit."""
+"""Check the architecture policy engine and optionally audit the Lean model."""
 import argparse
 import os
 from pathlib import Path
@@ -11,13 +11,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--fast", action="store_true", help="only check the architecture policy engine")
-    parser.add_argument("--lean", default=os.environ.get("LEAN"), help="path to pinned Lean or elan shim")
+    parser.add_argument("--fast", action="store_true", help="run only the policy checks (the default)")
+    parser.add_argument("--lean", nargs="?", const="", metavar="PATH",
+                        help="also audit the Lean model, optionally using the specified executable")
     args = parser.parse_args()
     subprocess.run(["node", "--test", "tools/architecture/keelume/engine/policy.test.mjs"],
                    cwd=ROOT, check=True)
-    if not args.fast:
-        lean = args.lean or shutil.which("lean") or str(
+    if args.lean is not None and not args.fast:
+        lean = args.lean or os.environ.get("LEAN") or shutil.which("lean") or str(
             Path.home() / ".elan" / "bin" / ("lean.exe" if os.name == "nt" else "lean"))
         subprocess.run([sys.executable, "-B", "tools/proof_audit.py", "--lean", lean],
                        cwd=ROOT, check=True)

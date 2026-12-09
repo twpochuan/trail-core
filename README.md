@@ -65,4 +65,6 @@ The manual native workflow packages macOS arm64, Linux x86-64 GNU and Windows x6
 
 ## Contributor checks
 
+Run `python3 tools/check.py` for the architecture policy checks. Add `--lean` to also audit the model with the pinned Lean toolchain. Use `--lean PATH` to select a specific Lean executable.
+
 Use the pinned Rust toolchain for formatting, Clippy and workspace tests. The architecture audit runs with the matching `rustc-dev` component on its macOS arm64 runner. CI counts physical lines in tracked production Rust sources. `src/main.rs` has a hard limit of 200. If another handwritten production Rust file exceeds 450 lines, explain its responsibilities and whether to split it in the pull request.
