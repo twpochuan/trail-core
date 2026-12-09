@@ -1,6 +1,6 @@
 # Native candidate
 
-The macOS arm64 candidate contains one executable named `trail`. Its Rust source is the accepted Git handoff commit `636074b66ca7615f91896e64cf5c8367aec099c9`. The packaging script and platform settings were committed separately after verification. The source commit and the packaging script digest identify both inputs.
+The current macOS arm64 candidate contains one executable named `trail`, built from maintenance commit `1b0ab96eda4a09324b95d55bc3cfa36e5a73630a`. It includes the reviewed SQLite backup and ref initialization changes and the Git line-ending fix.
 
 | Platform | Evidence for this candidate |
 |---|---|
@@ -12,12 +12,14 @@ The macOS arm64 candidate contains one executable named `trail`. Its Rust source
 
 | Input or artifact | SHA-256 | Bytes |
 |---|---|---:|
-| `trail-aarch64-apple-darwin.tar.gz` | `0004e38d34c35f05987eaa43fc8b984fbe5b0d1dbd05c132a0c803dd1cfdc9b4` | 1,349,774 |
-| Unpacked `trail` | `e1bea6b0751686fb687eb2449afb0c9a369127dc38b7a4f3c42e9c430ee9bd43` | 2,926,144 |
-| Ordinary Git source archive | `bfbc097c1383005f51e3f9ebd380d47e76798c89d5af73ea60e118d9360871f0` | |
+| `trail-aarch64-apple-darwin.tar.gz` | `004c288cfc70e4b36f3713c28602371edf25cc30635ee0889059c818a0e756f5` | 1,349,319 |
+| Unpacked `trail` | `82ddaae38672b0ca763fcf401dbfe6c67f00422073f3f3ccfaad114035f43993` | 2,926,704 |
+| Ordinary Git source archive | `5be7b77685b871111ca57cea928f493a39b715d2491287380afb13373f86c1b0` | |
 | `Cargo.lock` | `a96c169dbe513ccf66ddb048fe8443397e1c97525c59f53bd4b3392da7493dc9` | |
 
 The adjacent `manifest.json` also records the Git tree, packaging script digest, Rust and Cargo versions, and the selected Git capability. The compiler remaps machine-specific source paths for the native artifact. SQLite C is compiled into the binary. The only dynamic dependency observed with `otool -L` was `/usr/lib/libSystem.B.dylib`.
+
+The original M2 acceptance covered the archive built from `636074b66ca7615f91896e64cf5c8367aec099c9`, with SHA-256 `0004e38d34c35f05987eaa43fc8b984fbe5b0d1dbd05c132a0c803dd1cfdc9b4`. That archive is retained separately. The table above records the subsequent local maintenance build and its receiving checks.
 
 ## Receiving and reproducing
 
@@ -26,7 +28,7 @@ Extract the archive in a fresh directory and run `./trail --help`. Store operati
 To verify the delivered archive, run the following from a checkout containing the packaging tools and this project's full ordinary history. Set `PACKAGE` to the directory containing the archive and manifest, and `GIT` to the selected capable Git executable.
 
 ```sh
-source_commit=636074b66ca7615f91896e64cf5c8367aec099c9
+source_commit=1b0ab96eda4a09324b95d55bc3cfa36e5a73630a
 work=$(mktemp -d)
 "$GIT" --no-lazy-fetch --no-replace-objects archive --format=tar "$source_commit" > "$work/source.tar"
 python3 tests/native_candidate.py --group all --source-commit "$source_commit" \
