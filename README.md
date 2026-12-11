@@ -1,8 +1,8 @@
 # trail-core
 
-trail-core is a Rust core for tools that exchange immutable revisions and publish decisions through named references. It stores immutable Draft 2 events in SQLite, exchanges them as atomic packets, and publishes local named refs with compare-and-swap.
+trail-core is a Rust core for tools that exchange immutable revisions and publish decisions through named references. The Rust libraries provide an embeddable core. The `trail` CLI exposes its JSON protocol for scripts, agents and other applications. It stores immutable Draft 2 events in SQLite, exchanges them as atomic packets, and publishes local named refs with compare-and-swap.
 
-[Engineering roadmap](ROADMAP.md) | [M1 protocol contract (Draft 2)](docs/m1-contract.md) | [M2 implementation plan](docs/m2-implementation-plan.md) | [Cross-application contract](docs/cross-application.md) | [Lean model](proofs/TreeAdmission.lean) | [Rust dependency checker](tools/architecture/keelume/README.md)
+[Engineering roadmap](ROADMAP.md) | [M1 protocol contract (Draft 2)](docs/m1-contract.md) | [M2 implementation plan](docs/m2-implementation-plan.md) | [Cross-application contract](docs/cross-application.md) | [Lean model](proofs/TreeAdmission.lean) | [Architecture rules](cratelens.toml)
 
 ## Store and retrieve an event
 
@@ -59,12 +59,19 @@ The coordinate report lists the object's current heads, exact review targets and
 
 Read the [observed contract handoff and candidate format decision](docs/git-handoff.md) for an example using this repository's own Git history.
 
-## Native candidate
+## Native candidates
 
-The manual native workflow packages macOS arm64, Linux x86-64 GNU and Windows x64 MSVC from one verified commit on `main`. Its default run produces downloadable candidates and a version preview. Maintainers can select publication to attach the three archives and their SHA-256 checksums to a single GitHub Release. Extract your archive and run `trail --help`. The executable includes SQLite. Git handoffs need a local Git that accepts `--no-lazy-fetch`. [Run the workflow and choose a version increment](docs/native-candidate.md#hosted-candidates-and-releases)
+The manual workflow packages four native targets from one verified commit on `main`. macOS support is Apple Silicon only. Linux supports x86-64 and ARM64 with GNU libc, and Windows supports x64 MSVC. Each archive ships the executable and the Apache 2.0 license. Candidate runs produce downloadable archives, SHA-256 checksums and a version preview. [Native builds and release procedure](docs/native-candidate.md#hosted-candidates-and-releases)
 
 ## Contributor checks
 
-Run `python3 tools/check.py` for the architecture policy checks. Add `--lean` to also audit the model with the pinned Lean toolchain. Use `--lean PATH` to select a specific Lean executable.
+Install the CrateLens v0.1.1 archive for your host. Keep `cratelens` and `cratelens-driver` together in a directory on your command path. In the repository root, install the matching Rust compiler component with `rustup component add rustc-dev` and run `cratelens doctor` to check your setup. CI uses the same configuration and strict waiver checks. [CrateLens v0.1.1 installation and release assets](https://github.com/twpochuan/cratelens/releases/tag/v0.1.1)
 
-Use the pinned Rust toolchain for formatting, Clippy and workspace tests. The architecture audit runs with the matching `rustc-dev` component on its macOS arm64 runner. CI counts physical lines in tracked production Rust sources. `src/main.rs` has a hard limit of 200. If another handwritten production Rust file exceeds 450 lines, explain its responsibilities and whether to split it in the pull request.
+```sh
+cratelens check --config cratelens.toml --strict-waivers
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+```
+
+Foundation also builds the CLI and exercises event exchange, ref races, Git comparisons and the recorded handoff on each supported platform. The handoff replay requires full Git history and a Git executable that supports `--no-lazy-fetch`. For the optional offline Lean model, run `python3 tools/check.py --lean` after installing the pinned Lean toolchain, or select an executable with `--lean PATH`. [Foundation workflow](.github/workflows/foundation.yml)

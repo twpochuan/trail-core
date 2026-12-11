@@ -1,4 +1,4 @@
-"""Check the architecture policy engine and optionally audit the Lean model."""
+"""Run the CrateLens architecture check and optionally audit the Lean model."""
 import argparse
 import os
 from pathlib import Path
@@ -15,7 +15,9 @@ def main():
     parser.add_argument("--lean", nargs="?", const="", metavar="PATH",
                         help="also audit the Lean model, optionally using the specified executable")
     args = parser.parse_args()
-    subprocess.run(["node", "--test", "tools/architecture/keelume/engine/policy.test.mjs"],
+    if not shutil.which("cratelens"):
+        parser.exit(1, "Install CrateLens v0.1.1 and add cratelens to PATH (see README.md).\n")
+    subprocess.run(["cratelens", "check", "--config", "cratelens.toml", "--strict-waivers"],
                    cwd=ROOT, check=True)
     if args.lean is not None and not args.fast:
         lean = args.lean or os.environ.get("LEAN") or shutil.which("lean") or str(

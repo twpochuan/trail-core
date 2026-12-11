@@ -6,61 +6,74 @@ permissions:
   contents: read
 
 jobs:
-  production:
-    name: Production checks
+  quality:
+    name: Quality
     runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    name: Native tests (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    env:
+      PYTHON: ${{ matrix.runner == 'windows-2022' && 'python' || 'python3' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
           fetch-depth: 0
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
-      - name: Build each production package
+      - name: Verify the native Rust host and Git capabilities
+        shell: bash
         run: |
-          cargo build --locked -p trail-model
-          cargo build --locked -p trail-store
-          cargo build --locked -p trail-core
-      - run: python3 tests/wire_fixtures.py --bin target/debug/trail
-      - run: python3 tests/store_exchange.py --bin target/debug/trail --group all
-      - name: Check the immutable Git handoff and independent readback
-        run: |
+          rustc -vV | grep -Fx 'host: ${{ matrix.target }}'
           git --no-lazy-fetch --version
-          python3 tests/git_cases.py --git git --bin target/debug/trail
-          python3 tests/brief_cases.py --git git --bin target/debug/trail --group all
-          python3 tests/real_handoff.py --git git --bin target/debug/trail --repo .
-      - run: python3 tools/architecture/lines.py --controls
+      - run: cargo test --workspace --locked
+      - run: cargo build --locked
+      - name: Exercise the CLI, Git and independent handoff reader
+        shell: bash
+        env:
+          TRAIL_BIN: target/debug/trail${{ runner.os == 'Windows' && '.exe' || '' }}
+        run: |
+          "$PYTHON" tests/wire_fixtures.py --bin "$TRAIL_BIN"
+          "$PYTHON" tests/store_exchange.py --bin "$TRAIL_BIN" --group all
+          "$PYTHON" tests/git_cases.py --git git --bin "$TRAIL_BIN"
+          "$PYTHON" tests/brief_cases.py --git git --bin "$TRAIL_BIN" --group all
+          "$PYTHON" tests/real_handoff.py --git git --bin "$TRAIL_BIN" --repo .
+      - name: Build and receive the native archive when packaging changes
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          changes=$(git diff --name-only HEAD^1 HEAD -- LICENSE tools/package_candidate.py \
+            tools/github_release.py tests/native_candidate.py .github/workflows/native-candidates.yml)
+          if [[ -n "$changes" ]]; then
+            "$PYTHON" -B tools/package_candidate.py --source . --commit "$(git rev-parse HEAD)" \
+              --target '${{ matrix.target }}' --out "$RUNNER_TEMP/package" --offline
+          fi
 
-  policy:
-    name: Portable architecture
+  architecture:
+    name: CrateLens
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: twpochuan/cratelens@v0.1.1
         with:
-          node-version: "22"
-      - run: node --test tools/architecture/keelume/engine/policy.test.mjs
-      - run: cargo fetch --locked
-      - run: python3 tools/architecture/check.py --controls --offline
-      - run: python3 tools/architecture/module_probes.py --offline
-      - run: python3 tools/architecture/public_api.py --controls --offline
-
-  native:
-    name: Native compiler audit
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Prepare the pinned arm64 compiler and locked dependency cache
-        run: |
-          test "$(uname -m)" = arm64
-          rustup component add rustc-dev
-          cargo fetch --locked --target aarch64-apple-darwin
-      - run: python3 tools/architecture/keelume/upstream_gate.py --project . --output "$RUNNER_TEMP/trail-audit" --controls
+          config: cratelens.toml
+          strict-waivers: 'true'
