@@ -1,4 +1,4 @@
-"""Build a local arm64 macOS candidate from a clean, committed source snapshot."""
+"""Build and smoke-test a native candidate from a clean, committed source snapshot."""
 import argparse
 import gzip
 import hashlib
@@ -7,12 +7,14 @@ import os
 from pathlib import Path
 import platform
 import subprocess
+import sys
 import tarfile
 import tempfile
+import zipfile
 
 
-TARGET = "aarch64-apple-darwin"
-ARCHIVE = f"trail-{TARGET}.tar.gz"
+TARGETS = ("aarch64-apple-darwin", "x86_64-unknown-linux-gnu",
+           "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc")
 
 
 def digest(path):
@@ -40,18 +42,26 @@ def dependencies(binary):
     return libraries
 
 
-def pack(binary, archive):
-    member = tarfile.TarInfo("trail")
-    member.size = binary.stat().st_size
-    member.mode = 0o755
+def pack(binary, license_file, archive):
+    files = [(binary, 0o755), (license_file, 0o644)]
+    if archive.suffix == ".zip":
+        with zipfile.ZipFile(archive, "x") as package:
+            for path, mode in files:
+                member = zipfile.ZipInfo(path.name)
+                member.external_attr = mode << 16
+                package.writestr(member, path.read_bytes(), zipfile.ZIP_DEFLATED)
+        return
     with archive.open("xb") as output, gzip.GzipFile(fileobj=output, filename="", mode="wb", mtime=0) as gz:
-        with tarfile.open(fileobj=gz, mode="w") as tar, binary.open("rb") as stream:
-            tar.addfile(member, stream)
+        with tarfile.open(fileobj=gz, mode="w") as package:
+            for path, mode in files:
+                member = tarfile.TarInfo(path.name)
+                member.size = path.stat().st_size
+                member.mode = mode
+                with path.open("rb") as stream:
+                    package.addfile(member, stream)
 
 
 def build(args):
-    if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
-        raise ValueError("Build this candidate on native macOS arm64")
     source = args.source.resolve(strict=True)
     git = [args.git, "--no-lazy-fetch", "--no-replace-objects", "-C", source]
     version = text([args.git, "--no-lazy-fetch", "--version"])
@@ -70,9 +80,17 @@ def build(args):
             subprocess.run([*git, "archive", "--format=tar", commit], stdout=output, check=True)
         checkout = work / "source"
         checkout.mkdir()
-        subprocess.run(["/usr/bin/tar", "-xf", snapshot, "-C", checkout], check=True)
+        with snapshot.open("rb") as archive_input:
+            subprocess.run(["tar", "-xf", "-"], stdin=archive_input, cwd=checkout, check=True)
         target_dir = work / "target"
-        command = ["cargo", "build", "--release", "--locked", "--target", TARGET, "--bin", "trail"]
+        compiler = text(["rustc", "-vV"], checkout)
+        target = next(line[6:] for line in compiler.splitlines() if line.startswith("host: "))
+        if target not in TARGETS or (args.target and target != args.target):
+            raise ValueError(f"Unsupported or unexpected native Rust host: {target}")
+        windows = target.endswith("-msvc")
+        exe = "trail.exe" if windows else "trail"
+        archive_name = f"trail-{target}" + (".zip" if windows else ".tar.gz")
+        command = ["cargo", "build", "--release", "--locked", "--target", target, "--bin", "trail"]
         if args.offline:
             command.append("--offline")
         cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).absolute()
@@ -84,44 +102,51 @@ def build(args):
             for spelling in dict.fromkeys([path, path.resolve()]):
                 if spelling.is_absolute():
                     flags.append(f"--remap-path-prefix={spelling}={label}")
+        if windows:
+            # MSVC also writes the PDB location into the PE debug directory.
+            flags.append("-Clink-arg=/PDBALTPATH:%_PDB%")
         env = dict(os.environ, CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags), CARGO_TARGET_DIR=str(target_dir))
         subprocess.run(command, cwd=checkout, env=env, check=True)
-        binary = target_dir / TARGET / "release" / "trail"
+        binary = target_dir / target / "release" / exe
         data = binary.read_bytes()
-        if any(os.fsencode(str(path) + os.sep) in data for path in [Path.home(), cargo_home, sysroot, work]):
-            raise ValueError("A local build path remains in the packaged binary")
-        arch = text(["/usr/bin/lipo", "-archs", binary])
-        description = text(["/usr/bin/file", "-b", binary])
-        if arch != "arm64" or "Mach-O 64-bit executable arm64" not in description:
-            raise ValueError(f"Unexpected executable format: {description}, architectures: {arch}")
-        libraries = dependencies(binary)
+        for path in (Path.home(), source, cargo_home, sysroot, work):
+            for spelling in (str(path) + os.sep, str(path.resolve()) + os.sep, path.as_posix() + "/"):
+                if any(spelling.encode(enc) in data for enc in ("utf-8", "utf-16-le")):
+                    raise ValueError("A local build path remains in the packaged binary")
+        info = {"name": exe, "sha256": digest(binary), "bytes": len(data), "architecture": target.split("-")[0]}
+        if target == "aarch64-apple-darwin":
+            if text(["/usr/bin/lipo", "-archs", binary]) != "arm64":
+                raise ValueError("Unexpected Mach-O architecture")
+            info.update(file=text(["/usr/bin/file", "-b", binary]), dependencies=dependencies(binary))
         with tempfile.TemporaryDirectory(prefix=".trail-candidate-", dir=dest.parent) as staging:
             output = Path(staging) / "candidate"
             output.mkdir()
-            archive = output / ARCHIVE
-            pack(binary, archive)
+            archive = output / archive_name
+            pack(binary, checkout / "LICENSE", archive)
             manifest = {
                 "format": "trail-core/native-candidate/1",
-                "target": TARGET,
+                "target": target,
                 "source": {
                     "commit": commit, "tree": tree, "archive_sha256": digest(snapshot),
                     "lockfile_sha256": digest(checkout / "Cargo.lock"),
                     "packager_sha256": digest(Path(__file__)),
                 },
-                "artifact": {"name": ARCHIVE, "sha256": digest(archive), "bytes": archive.stat().st_size},
-                "binary": {
-                    "name": "trail", "sha256": digest(binary), "bytes": binary.stat().st_size,
-                    "architecture": arch, "file": description, "dependencies": libraries,
-                },
+                "artifact": {"name": archive_name, "sha256": digest(archive), "bytes": archive.stat().st_size},
+                "binary": info,
                 "builder": {
                     "system": platform.system(), "machine": platform.machine(),
-                    "os_version": platform.mac_ver()[0], "rustc": text(["rustc", "-vV"], checkout),
+                    "os_version": platform.release(), "rustc": compiler,
                     "cargo": text(["cargo", "--version"], checkout), "git": version, "no_lazy_fetch": True,
                 },
             }
             (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+            subprocess.run([sys.executable, "-B", checkout / "tests/native_candidate.py", "--archive", archive,
+                            "--manifest", output / "manifest.json", "--source-archive", snapshot,
+                            "--source-commit", commit], check=True)
+            if dest.exists():
+                dest.rmdir()
             output.rename(dest)
-    print(dest / ARCHIVE)
+    print(dest / archive_name)
     print(dest / "manifest.json")
 
 
@@ -129,6 +154,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--commit", required=True)
+    parser.add_argument("--target", choices=TARGETS, help="Require the native compiler to match this target")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--git", default=os.environ.get("TRAIL_GIT", "git"))
     parser.add_argument("--offline", action="store_true", help="Use the local locked Cargo dependency cache")

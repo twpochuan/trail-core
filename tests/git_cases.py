@@ -135,6 +135,8 @@ def run(binary, git, root, fmt):
     def without(oid, observe):
         loose = checkout / ".git" / "objects" / oid[:2] / oid[2:]
         saved = loose.read_bytes()
+        # Windows requires clearing the read-only flag before removing a loose object.
+        loose.chmod(0o600)
         loose.unlink()
         try:
             observe()

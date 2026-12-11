@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       publish:
-        description: Publish a GitHub Release after all three archives pass
+        description: Publish a GitHub Release after all four archives pass
         type: boolean
         default: false
       bump:
@@ -80,69 +80,26 @@ jobs:
           - runner: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             archive: trail-x86_64-unknown-linux-gnu.tar.gz
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            archive: trail-aarch64-unknown-linux-gnu.tar.gz
           - runner: windows-2022
             target: x86_64-pc-windows-msvc
             archive: trail-x86_64-pc-windows-msvc.zip
     env:
       SOURCE_COMMIT: ${{ needs.select.outputs.source_commit }}
       TARGET: ${{ matrix.target }}
-      ARCHIVE: ${{ matrix.archive }}
+      PYTHON: ${{ matrix.runner == 'windows-2022' && 'python' || 'python3' }}
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.select.outputs.source_commit }}
           persist-credentials: false
-      - name: Check source and native Rust host
-        shell: python
-        run: |
-          import os
-          import subprocess
-
-          commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-          compiler = subprocess.check_output(["rustc", "-vV"], text=True)
-          assert commit == os.environ["SOURCE_COMMIT"], "Unexpected source commit"
-          assert "host: " + os.environ["TARGET"] in compiler.splitlines(), compiler
-
-      - name: Build and archive the macOS binary
-        if: runner.os == 'macOS'
-        run: python3 tools/package_candidate.py --source . --commit "$SOURCE_COMMIT" --git git --out "$RUNNER_TEMP/package"
-
-      - name: Build the locked binary
-        if: runner.os != 'macOS'
-        run: cargo build --release --locked --target ${{ matrix.target }} --bin trail
-
-      - name: Archive the Linux binary
-        if: runner.os == 'Linux'
-        run: |
-          mkdir -p "$RUNNER_TEMP/package"
-          tar -czf "$RUNNER_TEMP/package/$ARCHIVE" -C "target/$TARGET/release" trail
-
-      - name: Archive the Windows binary
-        if: runner.os == 'Windows'
-        run: |
-          $package = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/package" -Force
-          Compress-Archive -LiteralPath "target/$env:TARGET/release/trail.exe" -DestinationPath (Join-Path $package.FullName $env:ARCHIVE)
-
-      - name: Run the unpacked executable
-        shell: python
-        run: |
-          import json
-          import os
-          from pathlib import Path
-          import shutil
-          import subprocess
-          import tempfile
-
-          archive = Path(os.environ["RUNNER_TEMP"]) / "package" / os.environ["ARCHIVE"]
-          with tempfile.TemporaryDirectory() as home:
-              root = Path(home)
-              shutil.unpack_archive(archive, root)
-              binary = root / ("trail.exe" if os.name == "nt" else "trail")
-              subprocess.run([binary, "--help"], check=True)
-              store = root / "store"
-              reply = subprocess.check_output([binary, "--store", store, "init"], text=True)
-              assert json.loads(reply) == {"code": "ok"}, reply
-              assert (store / "trail.sqlite3").is_file(), "Missing initialized store"
+      - name: Build, package and exercise the relocated native binary
+        shell: bash
+        run: >-
+          "$PYTHON" -B tools/package_candidate.py --source . --commit "$SOURCE_COMMIT"
+          --target "$TARGET" --out "$RUNNER_TEMP/package"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -152,7 +109,7 @@ jobs:
           overwrite: true
 
   collect:
-    name: Collect the three tested archives
+    name: Collect the four tested archives
     needs: [select, build]
     runs-on: ubuntu-24.04
     env:
@@ -168,7 +125,8 @@ jobs:
         working-directory: package
         run: |
           sha256sum trail-aarch64-apple-darwin.tar.gz trail-x86_64-unknown-linux-gnu.tar.gz \
-            trail-x86_64-pc-windows-msvc.zip > SHA256SUMS
+            trail-aarch64-unknown-linux-gnu.tar.gz trail-x86_64-pc-windows-msvc.zip > SHA256SUMS
+          sha256sum --strict --check SHA256SUMS
           printf 'Source: `%s`  \nRelease version: `%s`\n' "$SOURCE_COMMIT" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
@@ -198,6 +156,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.select.outputs.version }}
           SOURCE_COMMIT: ${{ needs.select.outputs.source_commit }}
-        run: |
-          (cd package && sha256sum --check SHA256SUMS)
-          python3 tools/github_release.py "$VERSION" "$SOURCE_COMMIT" package
+        run: python3 tools/github_release.py "$VERSION" "$SOURCE_COMMIT" package

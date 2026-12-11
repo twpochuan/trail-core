@@ -1,4 +1,4 @@
-"""Publish a complete native GitHub Release from four verified local assets."""
+"""Publish a complete native GitHub Release from four verified archives and their checksums."""
 import argparse
 import hashlib
 import json
@@ -11,6 +11,7 @@ import subprocess
 ASSETS = (
     "trail-aarch64-apple-darwin.tar.gz",
     "trail-x86_64-unknown-linux-gnu.tar.gz",
+    "trail-aarch64-unknown-linux-gnu.tar.gz",
     "trail-x86_64-pc-windows-msvc.zip",
     "SHA256SUMS",
 )
@@ -54,6 +55,9 @@ def publish(tag, commit, folder):
         raise SystemExit("Expected a full GitHub source commit")
     expected = {name: "sha256:" + hashlib.sha256((folder / name).read_bytes()).hexdigest()
                 for name in ASSETS}
+    checksums = "".join(f"{expected[name][7:]}  {name}\n" for name in ASSETS if name != "SHA256SUMS")
+    if (folder / "SHA256SUMS").read_bytes() != checksums.encode("ascii"):
+        raise SystemExit("SHA256SUMS must identify all four verified archives")
     notes = f"Native trail binaries built from `{commit}` by the native release workflow."
     existing_tag = tag_target(tag)
     if existing_tag is not None and existing_tag != commit:

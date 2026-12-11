@@ -214,7 +214,7 @@ def verify_readback(case, h):
     # This loose blob only belongs to this disposable repository.
     blob = changed["passages"][0]["at"]["blob"]
     loose = case.repo / ".git" / "objects" / blob[:2] / blob[2:]
-    loose.unlink()
+    loose.chmod(0o600)
     loose.write_bytes(b"corrupt loose object")
     proc = subprocess.run([*reader, "--packet", packet], capture_output=True)
     assert proc.returncode and b"Git read failed" in proc.stderr and not proc.stdout
