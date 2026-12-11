@@ -89,6 +89,7 @@ jobs:
     env:
       SOURCE_COMMIT: ${{ needs.select.outputs.source_commit }}
       TARGET: ${{ matrix.target }}
+      PYTHON: ${{ matrix.runner == 'windows-2022' && 'python' || 'python3' }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -97,7 +98,7 @@ jobs:
       - name: Build, package and exercise the relocated native binary
         shell: bash
         run: >-
-          python -B tools/package_candidate.py --source . --commit "$SOURCE_COMMIT"
+          "$PYTHON" -B tools/package_candidate.py --source . --commit "$SOURCE_COMMIT"
           --target "$TARGET" --out "$RUNNER_TEMP/package"
 
       - uses: actions/upload-artifact@v4

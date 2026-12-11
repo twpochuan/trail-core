@@ -65,7 +65,7 @@ The manual workflow packages four native targets from one verified commit on `ma
 
 ## Contributor checks
 
-Install the CrateLens v0.1.1 archive for your host. Keep `cratelens` and `cratelens-driver` together in a directory on your command path. In the repository root, install the matching Rust compiler component with `rustup component add rustc-dev` and run `cratelens doctor` to check your setup. CI uses the same configuration and strict waiver checks. [CrateLens v0.1.1 installation and release assets](https://github.com/twpochuan/cratelens/releases/tag/v0.1.1)
+Install the CrateLens v0.1.1 archive for your host. Keep `cratelens` and `cratelens-driver` together in a directory on your command path. In the repository root, install the matching Rust components with `rustup component add rustc-dev llvm-tools-preview` and run `cratelens doctor` to check your setup. CI uses the same configuration and strict waiver checks. [CrateLens v0.1.1 installation and release assets](https://github.com/twpochuan/cratelens/releases/tag/v0.1.1)
 
 ```sh
 cratelens check --config cratelens.toml --strict-waivers
