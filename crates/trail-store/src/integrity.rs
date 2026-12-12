@@ -39,27 +39,30 @@ fn replay_events(source: &Connection, replay: &mut Connection) -> Result<usize, 
 fn replay_receipts(source: &Connection, replay: &mut Connection) -> Result<usize, StoreError> {
     // Sorting by generation interleaves independent keys but preserves each key's history.
     let mut query = source.prepare(
-        "SELECT caller,request_id,intent,reply FROM ref_receipts
+        "SELECT intent,reply FROM ref_receipts
          ORDER BY CASE WHEN json_valid(intent) THEN json_extract(intent,'$.expected_generation') END"
     ).map_err(StoreError::sqlite)?;
     let mut rows = query.query([]).map_err(StoreError::sqlite)?;
     let mut count = 0;
     while let Some(row) = rows.next().map_err(StoreError::sqlite)? {
-        let caller: String = row.get(0).map_err(StoreError::sqlite)?;
-        let id: String = row.get(1).map_err(StoreError::sqlite)?;
-        let intent: String = row.get(2).map_err(StoreError::sqlite)?;
-        let reply: String = row.get(3).map_err(StoreError::sqlite)?;
-        let request = parse_json(intent.as_bytes()).map_err(|_| damaged("Invalid intent"))?;
-        let normalized = request.to_string();
-        if request["caller"] != caller
-            || request["request_id"] != id
-            || normalized != intent
-            || refs::cas(replay, intent.as_bytes()).map_err(replay_error)?
-                != parse_json(reply.as_bytes()).map_err(|_| damaged("Invalid reply"))?
+        let intent: String = row.get(0).map_err(StoreError::sqlite)?;
+        let reply: String = row.get(1).map_err(StoreError::sqlite)?;
+        if refs::cas(replay, intent.as_bytes()).map_err(replay_error)?
+            != parse_json(reply.as_bytes()).map_err(|_| damaged("Invalid reply"))?
         {
             return Err(damaged("Receipt mismatch"));
         }
         count += 1;
+    }
+    // Compare the keys and canonical intents produced by CAS itself.
+    if !equal(
+        source,
+        replay,
+        "SELECT caller,request_id,intent FROM ref_receipts ORDER BY caller,request_id",
+    )
+    .map_err(StoreError::sqlite)?
+    {
+        return Err(damaged("Receipt identity or intent mismatch"));
     }
     Ok(count)
 }
@@ -92,10 +95,7 @@ fn equal(left: &Connection, right: &Connection, sql: &str) -> rusqlite::Result<b
 pub(crate) fn verify(db: &Transaction<'_>, rebuild: bool) -> Result<Value, StoreError> {
     let store_id = schema::authority(db)?;
     let mut replay = Connection::open_in_memory().map_err(StoreError::sqlite)?;
-    replay
-        .execute_batch(schema::SCHEMA)
-        .map_err(StoreError::sqlite)?;
-    schema::load(&mut replay, false, None)?;
+    schema::create_current(&replay)?;
     let events = replay_events(db, &mut replay).map_err(|e| e.context("Event history"))?;
     let receipts = replay_receipts(db, &mut replay).map_err(|e| e.context("Ref receipts"))?;
     if !equal(db, &replay, "SELECT * FROM refs ORDER BY ref_key").map_err(StoreError::sqlite)? {
@@ -104,11 +104,34 @@ pub(crate) fn verify(db: &Transaction<'_>, rebuild: bool) -> Result<Value, Store
     let refs: usize = db
         .query_row("SELECT count(*) FROM refs", [], |r| r.get(0))
         .map_err(StoreError::sqlite)?;
+    // A missing leaf can leave a replayable prefix and orphaned lookups.
+    // Check those references while the evidence still exists.
+    schema::check_sources(db)?;
     if rebuild {
         projections::rebuild(db)?;
     }
+    check_sqlite(db)?;
     check_lookups(db, &replay)?;
     Ok(json!({"code":"ok","store_id":store_id,"events":events,"refs":refs,"receipts":receipts}))
+}
+
+fn check_sqlite(db: &Connection) -> Result<(), StoreError> {
+    let mut diagnostics = Vec::new();
+    db.pragma_query(None, "integrity_check", |row| {
+        diagnostics.push(row.get::<_, String>(0)?);
+        Ok(())
+    })
+    .map_err(|e| StoreError::sqlite(e).context("SQLite integrity"))?;
+    if diagnostics != ["ok"] {
+        return Err(StoreError::new(
+            "sqlite_integrity_error",
+            format!(
+                "Isolate the store for inspection. {}",
+                diagnostics.join("\n")
+            ),
+        ));
+    }
+    Ok(())
 }
 
 fn check_lookups(db: &Connection, replay: &Connection) -> Result<(), StoreError> {

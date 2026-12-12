@@ -1,8 +1,8 @@
 use crate::{error::StoreError, projections, refs};
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
 const SCHEMA_VERSION: i64 = 1;
-pub(crate) const SCHEMA: &str = "
+const SCHEMA: &str = "
     CREATE TABLE authority (
         singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
         store_id TEXT NOT NULL
@@ -51,6 +51,36 @@ pub(crate) fn authority(db: &Connection) -> Result<String, StoreError> {
     Ok(id)
 }
 
+// Only ancestry and projection sources have local foreign keys. A citation
+// destination may legitimately be absent from this store.
+pub(crate) fn check_sources(db: &Connection) -> Result<(), StoreError> {
+    let violation: Option<String> = db
+        .query_row("PRAGMA foreign_key_check", [], |row| row.get(0))
+        .optional()
+        .map_err(StoreError::sqlite)?;
+    if let Some(table) = violation {
+        return Err(StoreError::new(
+            "history_inconsistent",
+            format!("Missing event referenced by {table}. Preserve the store and compare with a backup or external records before repair"),
+        ));
+    }
+    Ok(())
+}
+
+fn finish_schema(db: &Connection) -> Result<(), StoreError> {
+    db.execute_batch(refs::SCHEMA).map_err(StoreError::sqlite)?;
+    db.pragma_update(None, "user_version", SCHEMA_VERSION)
+        .map_err(StoreError::sqlite)
+}
+
+// Called in the initializer's write transaction or on a fresh private replay.
+pub(crate) fn create_current(db: &Connection) -> Result<(), StoreError> {
+    db.execute_batch(SCHEMA).map_err(StoreError::sqlite)?;
+    db.execute_batch(projections::SCHEMA)
+        .map_err(StoreError::sqlite)?;
+    finish_schema(db)
+}
+
 // Only a new store or an unversioned WP-01 store can acquire empty ref tables.
 pub(crate) fn initialize(
     db: &mut Connection,
@@ -91,7 +121,7 @@ pub(crate) fn initialize(
         )
         .map_err(StoreError::sqlite)?;
     match (total, durable, other) {
-        (0, _, _) if create => tx.execute_batch(SCHEMA).map_err(StoreError::sqlite)?,
+        (0, _, _) if create => create_current(&tx)?,
         (0, _, _) => {
             return Err(StoreError::new(
                 "store_database",
@@ -100,6 +130,9 @@ pub(crate) fn initialize(
         }
         (_, 2, 0) => {
             authority(&tx)?;
+            check_sources(&tx)?;
+            projections::rebuild(&tx)?;
+            finish_schema(&tx)?;
         }
         _ => {
             return Err(StoreError::new(
@@ -108,10 +141,6 @@ pub(crate) fn initialize(
             ))
         }
     }
-    tx.execute_batch(refs::SCHEMA).map_err(StoreError::sqlite)?;
-    projections::rebuild(&tx)?;
-    tx.pragma_update(None, "user_version", SCHEMA_VERSION)
-        .map_err(StoreError::sqlite)?;
     tx.commit().map_err(StoreError::sqlite)?;
     Ok(total == 0)
 }

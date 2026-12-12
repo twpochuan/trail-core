@@ -87,8 +87,12 @@ def run(binary, root):
     client.run("event", "ingest", big)
 
     dest = root / "snapshot"
-    interrupt([*client.command, "store", "backup", dest],
-              lambda: any(f.stat().st_size for f in dest.glob(".backup-*") if f.is_file()))
+    # SQLite may write a nonempty -journal before writing the snapshot itself.
+    def snapshot_started():
+        return any(f.stat().st_size for f in dest.glob(".backup-" + "?" * 32) if f.is_file())
+
+    interrupt([*client.command, "store", "backup", dest], snapshot_started)
+    assert snapshot_started()
     assert not (dest / "trail.sqlite3").exists()
     assert response(client, "store", "backup", root / "retry") == response(client, "store", "check")
 

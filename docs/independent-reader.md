@@ -22,7 +22,12 @@ Keep the packet, coordinate, repository ID, commit IDs and observed output toget
 
 ## Keep adoption separate
 
-When a decision has newer revisions, `brief check --coordinate` reports current heads. A new head can drop a citation and carry a self-attributed endorsement. For the adopted decision, read the local ref and retrieve its exact target with `event get ORIGIN ULID --rev ID`. Use `event incoming ORIGIN ULID --rev ID` for reviews of that revision. Replay the packet retained at adoption to recover the evidence then visible.
+Suppose D1 cites S1 and a reviewer verifies D1. D2 then replaces D1 and drops the citation. The application sees D2, deliberately adopts D1 and immediately captures the packet. Two questions about this same capture have different answers.
+
+| Question | How to answer |
+|---|---|
+| What was current at capture time? | Replay the packet and run `brief check --coordinate` with D1. The report shows D2 as the sole head with empty reviews, evidence and unresolved citations. The independent reader returns D1's exact body in `decision`, the same head report and an empty `passages` array. |
+| What supported the adopted revision? | Keep the accepted CAS receipt and confirm its D1 target with `ref get KEY` at capture time. In the captured history, use `event get ORIGIN ULID --rev ID` for D1 and `event incoming ORIGIN ULID --rev ID` for reviews targeting D1. Read the review at its source coordinate. Follow D1's exact `cites` coordinate to read S1 with `event get ORIGIN ULID --rev ID`. Pass its `core/anchors` entry to `brief open` to recover the original bytes. |
 
 For a decision audit, retain the adopting authority, visibility scope, authorized exact coordinates, policy version and inputs, ref request and accepted receipt alongside that capture. Coordinate these records with the application writer so they describe the same decision. An event export omits refs, receipts and policy. Use a [complete backup](../README.md#keep-local-history-safe) for authority recovery.
 

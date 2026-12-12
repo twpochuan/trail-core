@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 
+from git_environment import isolate_git
 from handoff_compare import assert_same
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,6 +70,38 @@ def observed_handoff(trail, record, decision, git, reviewed):
     assert 1 <= first <= last <= len(lines) and passage == b"".join(lines[first - 1:last])
     return {"decision": {"coordinate": decision, "body": body}, "report": report, "passages": [
         {"reporting_head": decision, "evidence": source, **anchor, "bytes_hex": passage.hex()}]}
+
+
+def capture_older_adoption(trail, packet, saved, original):
+    trail("event", "import", packet)
+    decision = original["decision"]["coordinate"]
+    successor = json.loads(trail("brief", "decide", "-", obj={
+        "actor": "editor", "parent": decision, "cites": [], "text": "Drop the pin."}))
+    # Adopt the original only after the successor is visible.
+    request = {"op": "cas", "ref_key": "refs/adopted", "caller": "publisher",
+               "request_id": "keep", "expected_generation": 0, "target": decision}
+    trail("ref", "cas", "-", obj=request)
+    saved.write_bytes(trail("event", "export"))
+    adopted = json.loads(trail("ref", "get", request["ref_key"]))["target"]
+    assert adopted == decision
+    report = json.loads(trail("brief", "check", "--coordinate", "-", obj=adopted))
+    assert report == {"heads": [successor], "reviews": [], "evidence": [], "unresolved": []}
+
+    body = json.loads(trail("event", "get", *revision_args(adopted)))
+    assert body == original["decision"]["body"]
+    review, = original["report"]["reviews"]
+    incoming, = json.loads(trail("event", "incoming", *revision_args(adopted)))
+    assert incoming == {"source": review["coordinate"], "verb": review["verb"], "to": adopted,
+                        "current": True}
+    assert json.loads(trail("event", "get", *revision_args(incoming["source"])))["text"] == review["text"]
+    citation, = body["edges"]
+    passage, = original["passages"]
+    assert citation == {"verb": "cites", "to": passage["evidence"]}
+    source = json.loads(trail("event", "get", *revision_args(citation["to"])))
+    pin, = source["annotations"]["core/anchors"]
+    assert pin == {"target": passage["target"], "at": passage["at"]}
+    assert trail("brief", "open", "-", obj=pin).hex() == passage["bytes_hex"]
+    return {"decision": original["decision"], "report": report, "passages": []}
 
 
 def adoption_and_disclosure(client, early, late, packet, decision, source):
@@ -162,13 +195,16 @@ def replay(args, work):
     assert delivery == {"inserted": 1}
     assert early("event", "export") == late("event", "export")
     assert json.loads(early("event", "export")) == complete
-    # Both live stores now agree. Only their captured packets distinguish the two reports.
+    # Both live stores now agree. Their earlier captures still differ.
+    _, original = captures[0]
+    saved = work / "older-adoption.json"
+    captures.append((saved, capture_older_adoption(client("adopter"), packet, saved, original)))
     for saved, observed in captures:
         reconstructed = run([sys.executable, "-B", ROOT / "tools/read_handoff.py", "--packet", saved,
                              "--coordinate", shared, "--repo", repo, "--repo-id", record["repo_id"],
                              "--at", record["comparison_commit"], "--binding", binding, "--git", args.git])
         assert_same(observed, json.loads(reconstructed))
-    print("PASS independent real handoff replay with and without the review")
+    print("PASS independent handoff replay, review visibility and exact evidence for older adoption")
     adoption_and_disclosure(client, early, late, packet, decision, record["source"])
 
 
@@ -179,6 +215,7 @@ if __name__ == "__main__":
     parser.add_argument("--repo", type=Path, required=True, help="Real Git checkout or a local history bundle")
     parser.add_argument("--record", type=Path, default=ROOT / "fixtures/git-handoff")
     options = parser.parse_args()
+    isolate_git(options.git)
     options.bin = options.bin.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="trail-real-handoff-") as temp:
         replay(options, Path(temp))

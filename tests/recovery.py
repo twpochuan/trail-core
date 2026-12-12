@@ -10,6 +10,22 @@ from store_exchange import fixture, packet, response
 from wire_fixtures import Client, FIXTURES, ROOT, revision
 
 
+def refuse_leaf_loss(client, path, dest):
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA foreign_keys=OFF")
+        db.execute("DELETE FROM events WHERE revision_id=?", (revision(fixture("R2")),))
+        db.commit()
+        orphans = db.execute("PRAGMA foreign_key_check").fetchall()
+        version = db.execute("PRAGMA user_version").fetchone()
+        assert orphans
+    for args in [("check",), ("rebuild",), ("backup", dest), ("restore", dest)]:
+        client.run("store", *args, error="history_inconsistent")
+        assert not (dest / "trail.sqlite3").exists()
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == orphans
+        assert db.execute("PRAGMA user_version").fetchone() == version
+
+
 def exercise(binary, root, mode):
     live = Client(binary, root / "live")
     path = root / "live/trail.sqlite3"
@@ -66,6 +82,14 @@ def exercise(binary, root, mode):
         copy.run("store", command, error="damaged_history")
     copy.run("store", "backup", root / "invalid", error="damaged_history")
     assert not (root / "invalid/trail.sqlite3").exists()
+    refuse_leaf_loss(live, path, root / "inconsistent")
+
+    if mode == "delete":
+        # Build an index in the wrong order without depending on the SQLite page layout.
+        with closing(sqlite3.connect(backup / "trail.sqlite3")) as db:
+            db.create_collation("NOCASE", lambda a, b: (b > a) - (b < a))
+            db.execute("CREATE INDEX stale_lookup ON event_strings(source COLLATE NOCASE)")
+        saved.run("store", "check", error="sqlite_integrity_error")
 
 
 def legacy(binary, root):
@@ -73,10 +97,19 @@ def legacy(binary, root):
     with closing(sqlite3.connect(path)) as db:
         db.executescript((ROOT / "fixtures/wp-01.sql").read_text())
         authority, = db.execute("SELECT store_id FROM authority").fetchone()
+        for name in ("R1", "R2"):
+            body = fixture(name)
+            obj = body["object"]
+            db.execute("INSERT INTO events VALUES(?,?,?,?,?,?)",
+                       (revision(body), obj["origin_store_id"], obj["object_ulid"], body["kind"],
+                        int(name == "R1"), (FIXTURES / "valid" / f"{name}.jcs").read_bytes()))
+        db.execute("INSERT INTO parents VALUES(?,?)", (revision(fixture("R2")), revision(fixture("R1"))))
+        db.commit()
     client = Client(binary, root)
     original = path.read_bytes()
     assert response(client, "store", "restore", root / "new")["store_id"] == authority
     assert path.read_bytes() == original
+    refuse_leaf_loss(client, path, root / "legacy-loss")
     with closing(sqlite3.connect(path)) as db:
         db.execute("PRAGMA user_version=99")
     original = path.read_bytes()

@@ -15,7 +15,7 @@ Commands:
   store rebuild                     Rebuild derived lookups from verified records
   event ingest FILE|-               Ingest one complete Draft 2 event body
   event import FILE|-               Atomically import an event packet
-  event export                      Export the full verified event history
+  event export                      Export the complete event history as a packet
   event get ORIGIN ULID [--rev ID]   List current heads or read an exact revision
   event incoming ORIGIN ULID --rev ID  Find relationships targeting a revision
   alias lookup FILE|-               Resolve an exact string annotation
