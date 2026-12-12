@@ -6,6 +6,27 @@ use crate::anchor::validate_anchors;
 use crate::wire::WireError::InvalidEvent;
 use crate::wire::{exact_fields, is_uuid, lower_hex, parse_json, string_field, WireError};
 
+/// Permanent object key and the exact revision it names.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+pub struct Coordinate {
+    pub origin_store_id: String,
+    pub object_ulid: String,
+    pub revision_id: String,
+}
+
+impl TryFrom<&Value> for Coordinate {
+    type Error = WireError;
+
+    fn try_from(value: &Value) -> Result<Self, WireError> {
+        let (origin, object, revision) = coordinate(value)?;
+        Ok(Self {
+            origin_store_id: origin.into(),
+            object_ulid: object.into(),
+            revision_id: revision.into(),
+        })
+    }
+}
+
 /// Validated snapshot and the identity computed from its canonical bytes.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Event {

@@ -1,9 +1,10 @@
-use crate::git::{GitError, GitReader};
+use crate::git::{GitError, GitReader, Observation};
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use trail_model::GitAnchor;
+use trail_store::BriefFacts;
 
-/// Facts visible at a single store cut, compared with one immutable Git commit.
 #[derive(Default, Serialize)]
 pub(crate) struct BriefReport {
     heads: Vec<Value>,
@@ -12,74 +13,104 @@ pub(crate) struct BriefReport {
     unresolved: Vec<Value>,
 }
 
-fn items(value: &Value) -> impl Iterator<Item = &Value> {
-    value.as_array().into_iter().flatten()
+/// A single immutable comparison. Only paths with compatible pins require Git I/O.
+pub(crate) struct Observations<'a> {
+    repo: &'a str,
+    format: &'a str,
+    path: Option<&'a str>,
+    commit: Option<String>,
+    entries: BTreeMap<&'a str, Observation>,
 }
 
-pub(crate) fn assemble(
-    facts: &Value,
-    git: &GitReader,
+impl Observations<'_> {
+    fn matches(&self, pin: &GitAnchor) -> bool {
+        pin.target.repo == self.repo && self.path.is_none_or(|p| pin.target.path == p)
+    }
+
+    fn compare(&self, pin: &GitAnchor) -> (Option<&str>, Value) {
+        if pin.at.object_format != self.format {
+            return (None, json!({"status":"object_format_mismatch"}));
+        }
+        let Some(commit) = &self.commit else {
+            return (None, json!({"status":"commit_unavailable"}));
+        };
+        let result = match &self.entries[pin.target.path.as_str()] {
+            Observation::File(blob) => json!({
+                "status": if *blob == pin.at.blob { "file_unchanged" } else { "file_changed" }
+            }),
+            Observation::Status(status) => status.clone(),
+        };
+        (Some(commit), result)
+    }
+}
+
+pub(crate) fn observe<'a>(
+    facts: &'a BriefFacts,
+    git: &'a GitReader,
     selector: &str,
-    path: Option<&str>,
-) -> Result<BriefReport, GitError> {
+    path: Option<&'a str>,
+) -> Result<Observations<'a>, GitError> {
+    let mut view = Observations {
+        repo: git.id(),
+        format: git.format(),
+        path,
+        commit: None,
+        entries: BTreeMap::new(),
+    };
+    let paths: BTreeSet<_> = facts
+        .anchors
+        .values()
+        .flatten()
+        .filter(|pin| view.matches(pin) && pin.at.object_format == view.format)
+        .map(|pin| pin.target.path.as_str())
+        .collect();
+    if !paths.is_empty() {
+        view.commit = git.resolve(selector)?;
+        if let Some(commit) = &view.commit {
+            for path in paths {
+                view.entries.insert(path, git.observe(commit, path)?);
+            }
+        }
+    }
+    Ok(view)
+}
+
+/// Assembly consumes a closed store snapshot and makes no further Git calls.
+pub(crate) fn assemble(facts: &BriefFacts, view: &Observations<'_>) -> BriefReport {
     let mut report = BriefReport::default();
-    // The outer option records whether resolution was attempted. A missing
-    // selector is itself a stable observation for all matching-format pins.
-    let mut selection = None;
-    for group in items(facts) {
-        let head = &group["head"];
-        let head_coord = &head["coordinate"];
+    for group in &facts.heads {
+        let head = &group.head;
         let before = report.evidence.len();
         let mut seen = BTreeSet::new();
-        for record in std::iter::once(head).chain(items(&group["citations"])) {
-            let coordinate = &record["coordinate"];
-            if record["body"].is_null() {
-                if path.is_none() {
-                    report
-                        .unresolved
-                        .push(json!({"reporting_head":head_coord,"evidence":coordinate}));
-                }
-                continue;
-            }
-            for anchor in items(&record["body"]["annotations"]["core/anchors"]) {
-                let target = &anchor["target"];
-                if target["scheme"] != "git-path"
-                    || target["repo"] != git.id()
-                    || path.is_some_and(|p| target["path"] != p)
-                    || !seen.insert((
-                        coordinate.to_string(),
-                        target.to_string(),
-                        anchor["at"].to_string(),
-                    ))
-                {
+        for source in std::iter::once(head).chain(&group.citations) {
+            for pin in &facts.anchors[&source.revision_id] {
+                if !view.matches(pin) || !seen.insert((source, pin)) {
                     continue;
                 }
-                let comparison = if anchor["at"]["object_format"] == git.format() {
-                    if selection.is_none() {
-                        selection = Some(git.resolve(selector)?);
-                    }
-                    selection.as_ref().and_then(Option::as_deref)
-                } else {
-                    None
-                };
-                let result = git.compare(anchor, comparison)?;
+                let (commit, result) = view.compare(pin);
                 report.evidence.push(json!({
-                    "reporting_head":head_coord, "evidence":coordinate,
-                    "target":target,"at":anchor["at"], "comparison_commit":comparison, "result":result
+                    "reporting_head":head, "evidence":source,
+                    "target":pin.target, "at":pin.at, "comparison_commit":commit, "result":result
                 }));
             }
         }
-        if path.is_some() && report.evidence.len() == before {
+        if view.path.is_some() && report.evidence.len() == before {
             continue;
         }
-        report.heads.push(head_coord.clone());
-        for review in items(&group["reviews"]) {
+        if view.path.is_none() {
+            for missing in &group.unresolved {
+                report
+                    .unresolved
+                    .push(json!({"reporting_head":head,"evidence":missing}));
+            }
+        }
+        report.heads.push(json!(head));
+        for review in &group.reviews {
             report.reviews.push(json!({
-                "reporting_head":head_coord,"coordinate":review["coordinate"],
-                "author":review["body"]["origin"], "verb":review["verb"],
-                "to":head_coord,"text":review["body"]["text"]
+                "reporting_head":head,"coordinate":review.coordinate,
+                "author":review.author, "verb":review.verb, "to":head,"text":review.text
             }));
         }
     }
-    Ok(report)
+    report
 }

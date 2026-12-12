@@ -178,7 +178,14 @@ pub(crate) fn run(
         }
         Brief::Open(file) => {
             let anchor = read(&file)?;
-            Store::validate_anchor(&anchor)?;
+            if anchor["target"]["scheme"] != "git-path" {
+                return Err(ClientError {
+                    code: "unsupported_scheme",
+                    message: "Expected a git-path anchor".into(),
+                });
+            }
+            let anchor =
+                trail_model::GitAnchor::try_from(&anchor).map_err(|e| invalid(e.to_string()))?;
             out.write_all(&bind(options)?.open(&anchor)?)?;
             return Ok(());
         }
@@ -209,7 +216,8 @@ pub(crate) fn run(
                 }
                 _ => unreachable!(),
             };
-            let report = brief::assemble(&facts, &git, &options.at, path.as_deref())?;
+            let observations = brief::observe(&facts, &git, &options.at, path.as_deref())?;
+            let report = brief::assemble(&facts, &observations);
             serde_json::to_writer(&mut *out, &report).map_err(io::Error::other)?;
             writeln!(out)?;
             return Ok(());

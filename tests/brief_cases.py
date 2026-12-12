@@ -156,6 +156,11 @@ def verify_brief(case, h):
     assert case.inspect(h["decision"], store=mirror) == report
     assert case.path(GUIDE, store=mirror) == reverse
     assert case.body(h["evidence"], store=mirror) == case.body(h["evidence"])
+    # One tree entry must still be compared separately to old and current pins.
+    latest = case.create("source", "alex", "Current procedure", path=GUIDE)
+    rows = case.path(GUIDE)["evidence"]
+    same_items([(row["evidence"], row["result"]["status"]) for row in rows],
+               [(h["evidence"], "file_changed"), (latest, "file_unchanged")])
     return report
 
 
