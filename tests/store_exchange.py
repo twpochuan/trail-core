@@ -82,11 +82,13 @@ def check_packet(binary, root):
         assert receiver.read(body, revision(body)) == canonical(body) + b"\n"
     assert response(receiver, "ref", "get", claim["ref_key"]) == {
         "code": "ok", "generation": 0, "target": None}
-    accept(receiver, {**claim, "ref_key": "refs/work/other"}, 1)
+    local = {**claim, "ref_key": "refs/work/other"}
+    receipt = accept(receiver, local, 1)
 
-    tampered = packet(decision)
-    tampered["events"][0]["body"] = {**decision, "text": "Different contents"}
     novel = {**decision, "parents": [revision(decision)], "text": "A valid next revision"}
+    conflict = {**decision, "text": "Another creation for the same object"}
+    tampered = packet(novel, decision)
+    tampered["events"][1]["revision_id"] = "sha256:" + "f" * 64
     missing = "sha256:" + "0" * 64
     # The second member depends on the first, so ancestry ordering must stage it first.
     late_failure = {**novel, "parents": sorted([revision(novel), missing])}
@@ -94,14 +96,16 @@ def check_packet(binary, root):
         ({**packet(), "format": "trail-core/packet/99"}, "unsupported_packet_format"),
         ({"format": expected["format"], "events": [{}]}, "invalid_packet"),
         (tampered, "digest_mismatch"),
+        (packet(conflict, novel), "origin_conflict"),
         (packet(novel, late_failure), "missing_parent"),
     ]:
         receiver.run("event", "import", "-", data=canonical(invalid), error=code)
         assert receiver.run("event", "export") == exported
+        key = decision["object"]
+        assert response(receiver, "event", "get", key["origin_store_id"], key["object_ulid"]) == [
+            coordinate(decision)]
+        assert response(receiver, "ref", "get", local["ref_key"]) == receipt
     receiver.read(novel, revision(novel), error="revision_not_found")
-    key = decision["object"]
-    assert response(receiver, "event", "get", key["origin_store_id"], key["object_ulid"]) == [
-        coordinate(decision)]
 
 
 def check_queries(binary, root):
@@ -169,52 +173,44 @@ def race(client, requests):
             else:
                 assert not out
                 results.append(json.loads(err))
-    assert sorted(result["code"] for result in results) == ["generation_conflict", "ok"], results
-    index = next(i for i, result in enumerate(results) if result["code"] == "ok")
-    assert results[1 - index] == {"code": "generation_conflict"}
-    return requests[index], results[index]
+    return results
 
 
 def check_cas(binary, root):
     client = init(binary, root / "cas")
-    source, decision = fixture("S1"), fixture("D1")
-    client.ingest(source)
-    client.ingest(decision)
-    claim = json.loads((FIXTURES / "cas/claim.json").read_bytes())
-    clear = {**claim, "request_id": "B", "expected_generation": 1, "target": None}
-    reclaim = {**claim, "caller": "blair", "request_id": "C", "expected_generation": 2}
-    accept(client, claim, 1)
-    accept(client, clear, 2)
-    latest = accept(client, reclaim, 3)
-    accept(client, clear, 2)
-    assert response(client, "ref", "get", claim["ref_key"]) == latest
-    refuse(client, {**claim, "ref_key": "refs/work/other"}, "request_id_conflict")
-    refuse(client, {**claim, "extra": True}, "invalid_request")
-    missing = {**coordinate(source), "revision_id": revision(decision)}
-    fresh = {**claim, "request_id": "fresh", "target": missing}
-    refuse(client, fresh, "generation_conflict")
-    refuse(client, {**fresh, "expected_generation": 3}, "target_not_found")
-    assert response(client, "ref", "get", claim["ref_key"]) == latest
-    accept(client, {**fresh, "expected_generation": 3, "target": coordinate(source)}, 4)
+    trace = json.loads((FIXTURES / "cas/trace.json").read_bytes())
+    for name in trace["events"]:
+        client.ingest(fixture(name))
+    key = trace["ref_key"]
+    assert trace["steps"][0]["request"] == json.loads((FIXTURES / "cas/claim.json").read_bytes())
+    assert canonical(response(client, "ref", "get", key)) == canonical(trace["initial"])
+    # Each CLI call reopens the same authority, including the replay after reclaim.
+    for step in trace["steps"]:
+        request, expected = step["request"], step["reply"]
+        if expected["code"] == "ok":
+            reply = response(client, "ref", "cas", "-", body=request)
+            assert canonical(reply) == canonical(expected), (step, reply)
+        else:
+            refuse(client, request, expected["code"])
+        if "state" in step:
+            assert canonical(response(client, "ref", "get", key)) == canonical(step["state"])
 
-    candidates = [
-        {**claim, "ref_key": "refs/work/race", "caller": "alex", "request_id": "race-a"},
-        {**claim, "ref_key": "refs/work/race", "caller": "blair", "request_id": "race-b",
-         "target": coordinate(source)},
-    ]
-    winner, receipt = race(client, candidates)
-    assert receipt == {"code": "ok", "generation": 1, "target": winner["target"]}
-    reopened = Client(binary, root / "cas")
-    assert response(reopened, "ref", "get", winner["ref_key"]) == receipt
-    assert accept(reopened, winner, 1) == receipt
-    assert response(reopened, "ref", "get", winner["ref_key"]) == receipt
+    assert canonical(response(client, "ref", "get", key)) == canonical(trace["before_race"])
+    candidates = trace["race"]["requests"]
+    replies = race(client, candidates)
+    final = response(client, "ref", "get", key)
+    outcome = {"replies": replies, "final": final}
+    assert canonical(outcome) in map(canonical, trace["race"]["outcomes"]), outcome
+    winner = candidates[replies.index(final)]
+    assert response(client, "ref", "cas", "-", body=winner) == final
+    assert response(client, "ref", "get", key) == final
 
     # Losing a durable table must never turn an accepted ref into a fresh generation.
     path = root / "cas" / "trail.sqlite3"
     with closing(sqlite3.connect(path)) as db:
         db.execute("DROP TABLE refs")
-    reopened.run("ref", "get", winner["ref_key"], error="store_database")
-    reopened.run("init", "--journal", "delete", error="store_database")
+    client.run("ref", "get", key, error="store_database")
+    client.run("init", "--journal", "delete", error="store_database")
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
         assert not db.execute("SELECT name FROM sqlite_schema WHERE name='refs'").fetchone()

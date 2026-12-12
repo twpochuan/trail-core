@@ -1,0 +1,15 @@
+{
+  "unsupported-format.json": "unsupported_event_format",
+  "negative-zero.wire": "invalid_event",
+  "leading-zero.wire": "invalid_event",
+  "plus-one.wire": "invalid_event",
+  "decimal.wire": "invalid_event",
+  "exponent.wire": "invalid_event",
+  "too-large.wire": "invalid_event",
+  "too-small.wire": "invalid_event",
+  "lone-surrogate.wire": "invalid_event",
+  "duplicate-decoded-key.wire": "invalid_event",
+  "space-in-key.wire": "invalid_event",
+  "non-ascii-key.wire": "invalid_event",
+  "invalid-utf8.bin": "invalid_event"
+}

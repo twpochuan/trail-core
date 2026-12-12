@@ -103,6 +103,8 @@ New local stores use SQLite WAL. Use `init --journal delete` to select rollback 
 
 Both `init` and ordinary reads check the database version and authority before changing the journal. Unversioned stores from the first implementation migrate on open. For `unsupported_store_schema`, use a compatible version of trail. If a current store is missing its authority, events, refs or receipts, restore a complete backup. Rebuilding the indexes cannot recover those records.
 
+Use `trail store check` to compare the current store with a replay of its events and accepted requests. Use `trail store backup DIR` to take a verified snapshot. To rehearse recovery, run `trail --store DIR store restore FRESH_DIR` and keep the copy isolated. Both copies share an authority ID. Reconcile later writes before resuming publication. See the [recovery procedure](docs/recovery.md) for error codes and when to run `trail store rebuild`.
+
 ## Hand off a decision about a Git file
 
 Choose Git with `git --no-lazy-fetch --version`. Set `TRAIL_GIT` or pass `--git EXE` when that executable is outside the default command path. In the Git checkout, run `trail repo init UUID` with a lowercase UUID, then commit the resulting `.trail/repo-id` to share its identity with clones. For existing history without a tracked declaration, its custodian can supply the same explicit `--repo-id UUID` to each client. Select the Git checkout with `--repo DIR`, the immutable comparison with `--at REV`, and the identity-declaring commit with `--binding REV`. Both selectors default to HEAD.
@@ -137,7 +139,7 @@ The manual workflow packages four native targets from one verified commit on `ma
 
 ## Contributor checks
 
-Install the CrateLens v0.1.1 archive for your host. Keep `cratelens` and `cratelens-driver` together in a directory on your command path. In the repository root, install the matching Rust components with `rustup component add rustc-dev llvm-tools-preview` and run `cratelens doctor` to check your setup. CI uses the same configuration and strict waiver checks. [CrateLens v0.1.1 installation and release assets](https://github.com/twpochuan/cratelens/releases/tag/v0.1.1)
+Install the CrateLens v0.1.2 archive for your host. Keep `cratelens` and `cratelens-driver` together in a directory on your command path. In the repository root, install the matching Rust components with `rustup component add rustc-dev llvm-tools-preview` and run `cratelens doctor` to check your setup. CI uses the same configuration and strict waiver checks. [CrateLens v0.1.2 installation and release assets](https://github.com/twpochuan/cratelens/releases/tag/v0.1.2)
 
 ```sh
 cratelens check --config cratelens.toml --strict-waivers
@@ -146,7 +148,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-Foundation runs on PRs and pushes to `main`. Run `python3 -B tests/release_cases.py` with Python 3.11 or later to check version selection and publication offline. Foundation also builds the CLI and exercises event exchange, ref races, Git comparisons and the recorded handoff on each supported platform. The handoff replay requires full Git history and a Git executable that supports `--no-lazy-fetch`. For the optional offline Lean model, run `python3 tools/check.py --lean` after installing the pinned Lean toolchain, or select an executable with `--lean PATH`. [Foundation workflow](.github/workflows/foundation.yml)
+Foundation runs on PRs and pushes to `main`. Run `python3 -B tests/release_cases.py` with Python 3.11 or later to check version selection and publication offline. Foundation also builds the CLI and exercises [compatibility and exchange](docs/conformance.md), ref races, recovery, Git comparisons and the recorded handoff on each supported platform. The handoff replay requires full Git history and a Git executable that supports `--no-lazy-fetch`. For the optional offline Lean model, run `python3 tools/check.py --lean` after installing the pinned Lean toolchain, or select an executable with `--lean PATH`. [Foundation workflow](.github/workflows/foundation.yml)
 
 ## Project documents
 

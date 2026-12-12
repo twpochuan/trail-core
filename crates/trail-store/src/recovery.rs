@@ -1,31 +1,30 @@
-use crate::error::StoreError;
+use crate::{error::StoreError, integrity, schema};
 use rusqlite::Connection;
+use serde_json::Value;
 use std::fs::{self, OpenOptions};
 use std::path::Path;
 
-pub(crate) fn journal(db: &Connection, wal: bool) -> Result<(), StoreError> {
-    let (statement, expected) = if wal {
-        ("PRAGMA journal_mode=WAL", "wal")
-    } else {
-        ("PRAGMA journal_mode=DELETE", "delete")
-    };
-    let actual: String = db
-        .query_row(statement, [], |r| r.get(0))
-        .map_err(StoreError::sqlite)?;
-    if actual == expected {
-        Ok(())
-    } else {
-        Err(StoreError::new(
-            "journal_unavailable",
-            format!("SQLite selected {actual}, requested {expected}"),
-        ))
-    }
-}
-
-pub(crate) fn backup(db: &Connection, destination: &Path) -> Result<(), StoreError> {
+pub(crate) fn backup(db: &Connection, destination: &Path) -> Result<Value, StoreError> {
     fs::create_dir_all(destination).map_err(StoreError::io)?;
     let destination = fs::canonicalize(destination).map_err(StoreError::io)?;
     let file = destination.join("trail.sqlite3");
+    for name in [
+        "trail.sqlite3",
+        "trail.sqlite3-wal",
+        "trail.sqlite3-shm",
+        "trail.sqlite3-journal",
+    ] {
+        if destination
+            .join(name)
+            .try_exists()
+            .map_err(StoreError::io)?
+        {
+            return Err(StoreError::new(
+                "backup_exists",
+                "Choose a fresh destination",
+            ));
+        }
+    }
     let nonce: String = db
         .query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))
         .map_err(StoreError::sqlite)?;
@@ -39,7 +38,7 @@ pub(crate) fn backup(db: &Connection, destination: &Path) -> Result<(), StoreErr
     }
     // Release the reservation handle before SQLite opens the same file for the snapshot.
     drop(options.open(&scratch).map_err(StoreError::io)?);
-    let result = (|| {
+    let result: Result<_, StoreError> = (|| {
         #[cfg(unix)]
         let filename = {
             use std::os::unix::ffi::OsStrExt;
@@ -57,6 +56,18 @@ pub(crate) fn backup(db: &Connection, destination: &Path) -> Result<(), StoreErr
             .as_bytes();
         db.execute("VACUUM INTO CAST(?1 AS TEXT)", [filename])
             .map_err(StoreError::sqlite)?;
+        // Verify the actual snapshot before exposing its final name. The live
+        // authority may have advanced while the copy was being made.
+        let report = {
+            let mut copy =
+                Connection::open_with_flags(&scratch, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+                    .map_err(StoreError::sqlite)?;
+            copy.pragma_update(None, "foreign_keys", true)
+                .map_err(StoreError::sqlite)?;
+            schema::load(&mut copy, false, None)?;
+            let tx = copy.transaction().map_err(StoreError::sqlite)?;
+            integrity::verify(&tx, false)?
+        };
         OpenOptions::new()
             .write(true)
             .open(&scratch)
@@ -68,10 +79,13 @@ pub(crate) fn backup(db: &Connection, destination: &Path) -> Result<(), StoreErr
             } else {
                 StoreError::io(error)
             }
-        })
+        })?;
+        Ok(report)
     })();
     let cleanup = fs::remove_file(scratch).map_err(StoreError::io);
-    result.and(cleanup)
+    let report = result?;
+    cleanup?;
+    Ok(report)
 }
 
 #[cfg(test)]
@@ -138,7 +152,7 @@ mod tests {
         let dir = Directory::new();
         let dbpath = dir.0.join("trail.sqlite3");
         let db = Connection::open(&dbpath).unwrap();
-        super::journal(&db, true).unwrap();
+        crate::schema::journal(&db, true).unwrap();
         db.execute_batch(include_str!("../../../fixtures/wp-01.sql"))
             .unwrap();
         let original_id: String = db

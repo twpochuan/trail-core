@@ -9,6 +9,10 @@ trail [--store DIR] [--json] COMMAND
 
 Commands:
   init [--journal wal|delete]        Initialize a local store
+  store check                       Verify history, authority and derived lookups
+  store backup DIR                  Write a verified snapshot to a fresh location
+  store restore DIR                 Copy a backup to an isolated fresh location
+  store rebuild                     Rebuild derived lookups from verified records
   event ingest FILE|-               Ingest one complete Draft 2 event body
   event import FILE|-               Atomically import an event packet
   event export                      Export the full verified event history
@@ -55,6 +59,10 @@ pub(crate) enum Command {
     Brief(Brief),
     Help,
     Init(Option<bool>),
+    Check,
+    Backup(PathBuf),
+    Restore(PathBuf),
+    Rebuild,
     Import(OsString),
     Export,
     Heads(String, String),
@@ -141,6 +149,10 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options,
         [] => Command::Help,
         [cmd] if cmd == "help" || cmd == "--help" || cmd == "-h" => Command::Help,
         [cmd] if cmd == "init" => Command::Init(None),
+        [g, op] if g == "store" && op == "check" => Command::Check,
+        [g, op] if g == "store" && op == "rebuild" => Command::Rebuild,
+        [g, op, dir] if g == "store" && op == "backup" => Command::Backup(dir.into()),
+        [g, op, dir] if g == "store" && op == "restore" => Command::Restore(dir.into()),
         [op, flag, journal] if op == "init" && flag == "--journal" => {
             let wal = match journal.to_str() {
                 Some("wal") => true,

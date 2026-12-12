@@ -16,7 +16,7 @@ def main():
                         help="also audit the Lean model, optionally using the specified executable")
     args = parser.parse_args()
     if not shutil.which("cratelens"):
-        parser.exit(1, "Install CrateLens v0.1.1 and add cratelens to PATH (see README.md).\n")
+        parser.exit(1, "Install CrateLens v0.1.2 and add cratelens to PATH (see README.md).\n")
     subprocess.run(["cratelens", "check", "--config", "cratelens.toml", "--strict-waivers"],
                    cwd=ROOT, check=True)
     if args.lean is not None and not args.fast:

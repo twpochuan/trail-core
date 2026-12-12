@@ -29,7 +29,7 @@ Alex records a decision about a file. Blair reviews that revision. From Alex's c
 
 ## M2.5 - Core hardening and interoperability foundations
 
-**Planned.** Protect the existing contract and make a handoff reproducible after more evidence arrives. No second application is required to start these tasks. The [hardening plan](docs/m2-5-hardening-plan.md) gives each work item a verification case.
+**P0 implemented.** The [conformance cases](docs/conformance.md), [capture procedure](docs/independent-reader.md) and [recovery workflow](docs/recovery.md) protect the existing contract and let a reader reconstruct a retained observation. The [hardening plan](docs/m2-5-hardening-plan.md) describes the remaining P1 experiments.
 
 | Priority | Work | Evidence of completion |
 |---|---|---|
