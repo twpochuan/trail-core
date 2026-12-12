@@ -47,7 +47,8 @@ def run(binary, git, root, fmt):
         (store / ".gitignore").unlink(missing_ok=True)
         subprocess.run([binary, *args, "init"], cwd=checkout, check=True, capture_output=True)
         assert (store / "trail.sqlite3").is_file()
-        assert g("ls-files", "--others", "--exclude-standard", "-z") == b".trail/repo-id\0"
+        untracked = g("ls-files", "--others", "--exclude-standard", "-z")
+        assert untracked == b".trail/repo-id\0", (args, checkout, untracked)
     trail("repo", "init", ID)
     trail("repo", "init", OTHER, code="repo_id_mismatch")
     declaration = checkout / ".trail/repo-id"

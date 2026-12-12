@@ -53,6 +53,20 @@ impl From<io::Error> for Failure {
     }
 }
 
+fn is_default_store(dir: &Path) -> io::Result<bool> {
+    let path = std::path::absolute(dir)?;
+    if !path.ends_with(input::DEFAULT_STORE) {
+        return Ok(false);
+    }
+    // Resolve short and long checkout names on Windows. Leave .trail and
+    // store unresolved so the directory checks below still reject symlinks.
+    let Some(root) = path.parent().and_then(Path::parent) else {
+        return Ok(false);
+    };
+    let cwd = fs::canonicalize(".")?;
+    Ok(root.canonicalize().is_ok_and(|dir| dir == cwd))
+}
+
 fn protect_default_store(dir: &Path) -> io::Result<()> {
     // Never follow a checkout symlink to create an ignore rule outside the store.
     for path in [Path::new(".trail"), dir] {
@@ -83,7 +97,7 @@ fn run(args: Options, output: &mut impl Write) -> Result<(), Failure> {
             .map_err(|error| Failure::new(error.code, error.message))?,
         Command::Help => writeln!(output, "{}", input::USAGE)?,
         Command::Init(journal) => {
-            if std::path::absolute(&args.store)? == std::path::absolute(input::DEFAULT_STORE)? {
+            if is_default_store(&args.store)? {
                 protect_default_store(&args.store)?;
             }
             Store::init_with_journal(&args.store, journal)?;
