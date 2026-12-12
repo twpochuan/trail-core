@@ -1,6 +1,9 @@
 name: Foundation
 
-on: [pull_request, push]
+on:
+  pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -15,6 +18,10 @@ jobs:
           persist-credentials: false
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Round-trip metadata with unified JSON features
+        run: cargo test -p trail-store --locked --features serde_json/arbitrary_precision local_and_wire_events_round_trip_unknown_metadata
+      - name: Check release selection and publication offline
+        run: python3 -B tests/release_cases.py
 
   test:
     name: Native tests (${{ matrix.target }})
@@ -60,7 +67,7 @@ jobs:
         shell: bash
         run: |
           changes=$(git diff --name-only HEAD^1 HEAD -- LICENSE tools/package_candidate.py \
-            tools/github_release.py tests/native_candidate.py .github/workflows/native-candidates.yml)
+            tests/native_candidate.py .github/workflows/native-candidates.yml)
           if [[ -n "$changes" ]]; then
             "$PYTHON" -B tools/package_candidate.py --source . --commit "$(git rev-parse HEAD)" \
               --target '${{ matrix.target }}' --out "$RUNNER_TEMP/package" --offline

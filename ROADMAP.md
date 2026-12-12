@@ -27,7 +27,7 @@ The M1 handoff includes the edge schema, four linked event bodies, a two-store a
 
 | Order | Work | Deliverable |
 |---|---|---|
-| 1 | Create the Rust workspace and apply the CrateLens dependency rules to its actual modules. The CLI calls the store, and the store uses the pure model. | Create, revise and read an object by permanent ID and revision. Conditionally update or clear a ref. |
+| 1 | Create the Rust workspace and apply the CrateLens dependency rules to its actual modules. The CLI calls the store. Both share the pure model. | Create, revise and read an object by permanent ID and revision. Conditionally update or clear a ref. |
 | 2 | Implement the three pinned relationships, event exchange and the Git anchor lookup for the first workflow. | From the original coordinate, retrieve a review and its stance. From a Git path, find records with changed file evidence and open the prior version. |
 | 3 | Deliver the thin `trail brief` client against a real Git history. | Complete one handoff task and record the steps and time to the first actionable result. Use observed gaps to prioritize changes. |
 | 4 | Build the verified source on all four supported native targets. | Unpack and relocate each archive, verify its license, exchange events and exercise a ref CAS using the delivered executable. Publish the archive digests alongside the candidates. |

@@ -52,6 +52,10 @@ jobs:
           test "$GITHUB_REF" = refs/heads/main
           [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$SOURCE_COMMIT" "$GITHUB_SHA"
+          if ! git merge-base --is-ancestor ac696fc5fa935540c5b501ea285f0b9ea913f8c1 "$SOURCE_COMMIT"; then
+            echo "Four-platform packaging requires ac696fc or a later commit on main." >&2
+            exit 1
+          fi
           conclusion=$(gh api --method GET "repos/$GH_REPO/actions/workflows/foundation.yml/runs" \
             -f branch=main -f event=push -f head_sha="$SOURCE_COMMIT" -F per_page=1 \
             --jq '.workflow_runs[0].conclusion')
@@ -76,16 +80,12 @@ jobs:
         include:
           - runner: macos-15
             target: aarch64-apple-darwin
-            archive: trail-aarch64-apple-darwin.tar.gz
           - runner: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
-            archive: trail-x86_64-unknown-linux-gnu.tar.gz
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-            archive: trail-aarch64-unknown-linux-gnu.tar.gz
           - runner: windows-2022
             target: x86_64-pc-windows-msvc
-            archive: trail-x86_64-pc-windows-msvc.zip
     env:
       SOURCE_COMMIT: ${{ needs.select.outputs.source_commit }}
       TARGET: ${{ matrix.target }}
@@ -97,14 +97,15 @@ jobs:
           persist-credentials: false
       - name: Build, package and exercise the relocated native binary
         shell: bash
-        run: >-
-          "$PYTHON" -B tools/package_candidate.py --source . --commit "$SOURCE_COMMIT"
-          --target "$TARGET" --out "$RUNNER_TEMP/package"
+        run: |
+          "$PYTHON" -B tools/package_candidate.py --source . --commit "$SOURCE_COMMIT" \
+            --target "$TARGET" --out "$RUNNER_TEMP/package"
+          mv "$RUNNER_TEMP/package/manifest.json" "$RUNNER_TEMP/package/manifest-$TARGET.json"
 
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.target }}
-          path: ${{ runner.temp }}/package/${{ matrix.archive }}
+          path: ${{ runner.temp }}/package/
           if-no-files-found: error
           overwrite: true
 

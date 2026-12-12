@@ -8,11 +8,11 @@ mod recovery;
 mod refs;
 
 pub use error::StoreError;
-pub use events::StoredRevision;
 pub use queries::{BriefFacts, HeadFacts, Review};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use serde_json::Value;
 use std::path::Path;
+pub use trail_model::Coordinate as StoredRevision;
 
 const SCHEMA_VERSION: i64 = 1;
 const SCHEMA: &str = "
@@ -162,24 +162,6 @@ impl Store {
         })
     }
 
-    /// Decode client input with the same lexical JSON profile as other wire requests.
-    pub fn decode_request(raw: &[u8]) -> Result<Value, StoreError> {
-        trail_model::parse_json(raw).map_err(|error| {
-            StoreError::new(
-                if error == trail_model::WireError::ResourceLimit {
-                    "resource_limit"
-                } else {
-                    "invalid_request"
-                },
-                error.to_string(),
-            )
-        })
-    }
-
-    pub fn is_coordinate(value: &Value) -> bool {
-        trail_model::valid_coordinate(value)
-    }
-
     /// Allocate a ULID with a 48-bit Unix millisecond prefix and 80 random bits.
     pub fn new_object_key(&self) -> Result<Value, StoreError> {
         use std::time::{SystemTime, UNIX_EPOCH};
@@ -217,7 +199,22 @@ impl Store {
 
     /// Verify and atomically admit one complete event body.
     pub fn ingest(&mut self, raw: &[u8]) -> Result<StoredRevision, StoreError> {
-        events::ingest(&mut self.connection, raw)
+        events::ingest(&mut self.connection, trail_model::decode_event(raw)?)
+    }
+
+    /// Admit a locally constructed event. Always use ingest for external bytes.
+    pub fn ingest_value(&mut self, body: Value) -> Result<StoredRevision, StoreError> {
+        events::ingest(&mut self.connection, trail_model::build_event(body)?)
+    }
+
+    /// Check an exact coordinate without copying the canonical body.
+    pub fn contains(&self, key: &StoredRevision) -> Result<bool, StoreError> {
+        events::has_coordinate(
+            &self.connection,
+            &key.origin_store_id,
+            &key.object_ulid,
+            &key.revision_id,
+        )
     }
 
     /// Admit all verified packet records in one write transaction.
@@ -340,6 +337,34 @@ mod tests {
             "kind": kind, "text": text, "parents": parents, "annotations": {}, "edges": []
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn local_and_wire_events_round_trip_unknown_metadata() {
+        let mut event =
+            trail_model::parse_json(&body(OBJECT, "brief/source", "shared", &[])).unwrap();
+        event["annotations"]["example/data"] = json!({"$serde_json::private::Number": "37"});
+        let mut writer = store();
+        let key = writer.ingest_value(event.clone()).unwrap();
+        assert_eq!(
+            key,
+            writer.ingest(&serde_json::to_vec(&event).unwrap()).unwrap()
+        );
+        let packet = writer.export_packet().unwrap();
+        assert_eq!(packet["events"][0]["body"], event);
+        let mut receiver = store();
+        assert_eq!(
+            receiver
+                .import_packet(&serde_json::to_vec(&packet).unwrap())
+                .unwrap(),
+            1
+        );
+        assert!(receiver.contains(&key).unwrap());
+        event["annotations"]["example/data"] = json!(1.5);
+        assert_eq!(
+            writer.ingest_value(event).unwrap_err().code(),
+            "invalid_event"
+        );
     }
 
     #[test]

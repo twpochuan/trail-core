@@ -63,11 +63,13 @@ The coordinate report lists the object's current heads, exact review targets and
 
 A report reads each matching path once at the selected commit and compares the resulting tree entry with every historical pin. Rust callers receive `BriefFacts` from `Store::brief_for_path` and `Store::brief_for_object`. The snapshot holds heads, citations, unresolved coordinates, current reviews and anchors grouped by revision. Use `Store::get` for complete event bytes.
 
+For Rust clients, use `trail_model::parse_json`, `Coordinate::try_from` and `GitAnchor::try_from` directly for request validation. `Store::ingest_value` accepts locally constructed events. Use `Store::ingest` or `Store::import_packet` for external bytes so the decoder can check duplicate keys and the original number tokens.
+
 Read the [observed contract handoff and candidate format decision](docs/git-handoff.md) for an example using this repository's own Git history.
 
 ## Native candidates
 
-The manual workflow packages four native targets from one verified commit on `main`. macOS support is Apple Silicon only. Linux supports x86-64 and ARM64 with GNU libc, and Windows supports x64 MSVC. Each archive ships the executable and the Apache 2.0 license. Candidate runs produce downloadable archives, SHA-256 checksums and a version preview. [Native builds and release procedure](docs/native-candidate.md#hosted-candidates-and-releases)
+The manual workflow packages four native targets from one verified commit on `main`. macOS support is Apple Silicon only. Linux supports x86-64 and ARM64 with GNU libc, and Windows supports x64 MSVC. Each archive ships the executable and the Apache 2.0 license. Candidate runs provide downloadable archives, per-target build manifests, SHA-256 checksums and a version preview. [Native builds and release procedure](docs/native-candidate.md#hosted-candidates-and-releases)
 
 ## Contributor checks
 
@@ -80,4 +82,4 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-Foundation also builds the CLI and exercises event exchange, ref races, Git comparisons and the recorded handoff on each supported platform. The handoff replay requires full Git history and a Git executable that supports `--no-lazy-fetch`. For the optional offline Lean model, run `python3 tools/check.py --lean` after installing the pinned Lean toolchain, or select an executable with `--lean PATH`. [Foundation workflow](.github/workflows/foundation.yml)
+Foundation runs on PRs and pushes to `main`. Run `python3 -B tests/release_cases.py` with Python 3.11 or later to check version selection and publication offline. Foundation also builds the CLI and exercises event exchange, ref races, Git comparisons and the recorded handoff on each supported platform. The handoff replay requires full Git history and a Git executable that supports `--no-lazy-fetch`. For the optional offline Lean model, run `python3 tools/check.py --lean` after installing the pinned Lean toolchain, or select an executable with `--lean PATH`. [Foundation workflow](.github/workflows/foundation.yml)

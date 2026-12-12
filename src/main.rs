@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 mod brief;
 mod client;
 mod git;
@@ -7,7 +9,9 @@ mod input;
 use input::{Command, Options};
 use serde::Serialize;
 use std::fmt::Display;
+use std::fs;
 use std::io::{self, Write};
+use std::path::Path;
 use std::process::ExitCode;
 use trail_store::{Store, StoreError};
 
@@ -49,19 +53,38 @@ impl From<io::Error> for Failure {
     }
 }
 
+fn protect_default_store(dir: &Path) -> io::Result<()> {
+    // Never follow a checkout symlink to create an ignore rule outside the store.
+    for path in [Path::new(".trail"), dir] {
+        match fs::create_dir(path) {
+            Ok(()) => {}
+            Err(e)
+                if e.kind() == io::ErrorKind::AlreadyExists
+                    && fs::symlink_metadata(path)?.is_dir() => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let ignore = dir.join(".gitignore");
+    match fs::File::create_new(&ignore) {
+        Ok(mut file) => writeln!(file, "*"),
+        Err(e)
+            if e.kind() == io::ErrorKind::AlreadyExists
+                && fs::symlink_metadata(ignore)?.is_file() =>
+        {
+            Ok(())
+        }
+        Err(e) => Err(e),
+    }
+}
+
 fn run(args: Options, output: &mut impl Write) -> Result<(), Failure> {
     match args.command {
         Command::Brief(cmd) => client::run(cmd, &args.store, &args.git, output)
             .map_err(|error| Failure::new(error.code, error.message))?,
         Command::Help => writeln!(output, "{}", input::USAGE)?,
         Command::Init(journal) => {
-            if args.store == std::path::Path::new(input::DEFAULT_STORE) {
-                std::fs::create_dir_all(&args.store)?;
-                match std::fs::File::create_new(args.store.join(".gitignore")) {
-                    Ok(mut file) => writeln!(file, "*")?,
-                    Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
-                    Err(err) => return Err(err.into()),
-                }
+            if args.store == Path::new(input::DEFAULT_STORE) {
+                protect_default_store(&args.store)?;
             }
             Store::init_with_journal(&args.store, journal)?;
             writeln!(output, "{}", serde_json::json!({"code":"ok"}))?;
@@ -69,12 +92,7 @@ fn run(args: Options, output: &mut impl Write) -> Result<(), Failure> {
         Command::Ingest(file) => {
             let raw = input::read_input(&file)?;
             let result = Store::open(&args.store)?.ingest(&raw)?;
-            let coordinate = serde_json::json!({
-                "origin_store_id": result.origin_store_id,
-                "object_ulid": result.object_ulid,
-                "revision_id": result.revision_id,
-            });
-            writeln!(output, "{coordinate}")?;
+            writeln!(output, "{}", serde_json::json!(result))?;
         }
         Command::Import(file) => {
             let count = Store::open(&args.store)?.import_packet(&input::read_input(&file)?)?;
