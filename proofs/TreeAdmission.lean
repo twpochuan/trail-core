@@ -93,6 +93,20 @@ structure Record where
 
 abbrev History := Record → Prop
 
+/-- A nonempty chain of parent links from an ancestor to a descendant. -/
+inductive StrictAncestor (h : History) : Coordinate → Coordinate → Prop
+  | direct {r p} (stored : h r) (edge : p ∈ r.parents) : StrictAncestor h p r.coord
+  | via {r p q} (stored : h r) (edge : p ∈ r.parents) (rest : StrictAncestor h r.coord q) :
+      StrictAncestor h p q
+
+theorem heads_form_antichain (h : History) (candidates : List Coordinate)
+    (heads : ∀ r, h r → ∀ p ∈ candidates, p ∉ r.parents) :
+    ∀ a ∈ candidates, ∀ b ∈ candidates, ¬ StrictAncestor h a b := by
+  intro a chosen b _ path
+  cases path with
+  | direct stored edge => exact heads _ stored _ chosen edge
+  | via stored edge _ => exact heads _ stored _ chosen edge
+
 def combine (a b : History) : History := fun r => a r ∨ b r
 
 def ParentsAvailable (batch visible : History) : Prop :=

@@ -39,3 +39,23 @@ python3 -B tests/exchange_histories.py --bin target/debug/trail --git git
 ```
 
 The packet group checks atomic rejection of a valid new event mixed with a bad digest, conflicting creation or missing parent. The three-store replay checks reordered and split delivery, duplicate transfers, a fork and merge, an ambiguous alias and a citation resolved only by its exact target. It compares exports, heads, incoming edges, alias matches and brief reports before and after rebuilding indexes. Equal exports do not establish when evidence reached each store.
+
+## Full exports as a reference for future paging
+
+The [late review case](../tests/exchange_histories.py) uses the full [handoff packet](../fixtures/git-handoff/events.json) and the same packet without its review. The earlier digest order is `9758…`, `cefd…`. After the review arrives it is `9758…`, `a562…`, `cefd…`. The maximum stays the same. No event would pass a filter for a digest greater than the previous maximum.
+
+| Case | Executable reference today | Acceptance condition for a future reader |
+|---|---|---|
+| Insert after reading the first item | Taking the second live item would yield the review in place of the decision. Finishing the retained earlier packet yields exactly the source and decision. | A reader finishing the earlier snapshot must deliver both original records without mixing snapshots. |
+| Disconnect and retry | Receiving the first item twice inserts one event and then zero. The retained remainder completes the earlier set. | Resume from an acknowledged position or explicitly request a fresh baseline. Repeating the last delivery must preserve the result. |
+| Catch up | A complete later packet adds just the missing review. The resulting export matches all three records. | A separate catch-up must find the late review even though its digest sorts before the last item. |
+| Parent prerequisites | [Packet cases](../tests/store_exchange.py) reject a missing parent atomically. Reversed batches with all required parents in the store or batch succeed. | Preserve ancestry across boundaries. A failed admission cannot advance the acknowledged position. |
+| Rebuild | Rebuilding and redelivering the full packet inserts zero events and preserves all three records. | After rebuild, resume only if the saved position still identifies the same snapshot and remainder. Otherwise signal the need for a new baseline. |
+
+The executable cases split retained inputs in memory and use existing import and export operations. There is no paging API, network disconnect simulation or durable position to validate yet.
+
+## Reproduce the multi-parent cases
+
+Run `cargo test --locked -p trail-store tests::merges -- --nocapture`. The [fixed graph](../crates/trail-store/src/tests/merges.rs) has twelve revisions, numbered in parent-first order. For each node an independent calculation combines its parents and their ancestors into a bit set. Each of 286 pairs and triples starts from the same graph. The store must accept 29, reject the other 257 as related and preserve all existing events and heads on rejection.
+
+Batch seeds `0x084`, `0x249` and `0x52a` mark the node numbers after which to split. Each batch arrives in reverse order and is repeated. The full packet and heads 10 and 11 must agree after receipt, index rebuild and verified backup and restore. The seeds and parent list reproduce every input without a random generator. The [offline model](lean.md#history-and-pins) explains why merging only heads permits a shortcut.

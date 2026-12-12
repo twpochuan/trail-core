@@ -7,6 +7,7 @@ import tempfile
 
 from store_exchange import coordinate, fixture, init, packet, response
 from wire_fixtures import ROOT, canonical, revision
+from git_environment import isolate_git
 
 
 def example():
@@ -98,6 +99,42 @@ def replay(binary, git, directory, case):
         verify(store)
 
 
+def late_review(binary, directory):
+    """Use complete exports to distinguish finishing an old read from catching up."""
+    full = json.loads((ROOT / "fixtures/git-handoff/events.json").read_bytes())
+    source, review, decision = full["events"]
+    assert [row["revision_id"][7:11] for row in full["events"]] == ["9758", "a562", "cefd"]
+    assert review["body"]["edges"][0]["to"] == coordinate(decision["body"])
+    earlier = {**full, "events": [source, decision]}
+    sender = init(binary, directory / "sender")
+    peer = init(binary, directory / "peer")
+
+    def receive(store, records, count):
+        assert response(store, "event", "import", "-", body={**full, "events": records}) == {
+            "inserted": count}
+
+    receive(sender, earlier["events"], 2)
+    frozen = response(sender, "event", "export")
+    assert frozen == earlier
+    first, rest = frozen["events"][:1], frozen["events"][1:]
+    receive(peer, first, 1)
+    receive(sender, [review], 1)
+    latest = response(sender, "event", "export")
+    assert latest == full
+    # Taking page two from the changed live order would substitute the review.
+    assert first + latest["events"][1:2] == [source, review]
+    receive(peer, first, 0)  # Resume by resending the last acknowledged page.
+    receive(peer, rest, 1)
+    assert response(peer, "event", "export") == earlier
+    # Every digest at the new cut is at or below the old maximum.
+    assert max(row["revision_id"] for row in latest["events"]) == decision["revision_id"]
+    assert review not in frozen["events"]
+    receive(peer, latest["events"], 1)
+    peer.run("store", "rebuild")
+    receive(peer, latest["events"], 0)
+    assert response(peer, "event", "export") == full
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group(required=True)
@@ -108,6 +145,8 @@ if __name__ == "__main__":
     if args.emit:
         print(json.dumps(example(), indent=2))
     else:
+        isolate_git(args.git)
         with tempfile.TemporaryDirectory(prefix="trail-exchange-") as temp:
             replay(args.bin.resolve(strict=True), args.git, Path(temp), example())
-        print("PASS three-store exchange, late evidence, fork, merge and index rebuild")
+            late_review(args.bin.resolve(strict=True), Path(temp))
+        print("PASS three-store exchange, late evidence, snapshot boundaries and index rebuild")

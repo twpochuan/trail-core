@@ -224,6 +224,8 @@ mod tests {
     use crate::schema::{current_schema, initialize};
     use serde_json::json;
 
+    mod merges;
+
     const ORIGIN: &str = "11111111-1111-4111-8111-111111111111";
     const OBJECT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
     const OTHER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
