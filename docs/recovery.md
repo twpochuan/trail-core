@@ -57,6 +57,8 @@ Run the [CLI rehearsal](../tests/recovery.py) with `python3 -B tests/recovery.py
 
 Save the complete request durably **before** sending it. Record which local authority received it. A timeout or a broken output pipe can follow a commit. Treat an unknown outcome separately from an explicit rejection. Stop on integrity errors and follow the recovery procedure above.
 
+**Retry only while the original intent remains authorized.** If the first attempt never committed, a retry can perform the first successful write. For example, a CAS rejected with `target_not_found` can succeed after the target arrives.
+
 | Operation | Success | Explicit rejection | Missing reply |
 |---|---|---|---|
 | `event ingest` | Save the coordinate. | Correct an invalid body or supply missing parents. Investigate a conflicting creation. | Resend the exact body including the original object key. Compare the returned coordinate and read the exact revision. |
