@@ -64,6 +64,11 @@ jobs:
           "$PYTHON" tests/git_cases.py --git git --bin "$TRAIL_BIN"
           "$PYTHON" tests/brief_cases.py --git git --bin "$TRAIL_BIN" --group all
           "$PYTHON" tests/real_handoff.py --git git --bin "$TRAIL_BIN" --repo .
+      - name: Interrupt local writes and merge independent Git proposals
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: |
+          python3 -B tests/interruptions.py --bin target/debug/trail
+          python3 -B tests/git_exchange.py --bin target/debug/trail --git git
       - name: Build and receive the native archive when packaging changes
         if: github.event_name == 'pull_request'
         shell: bash

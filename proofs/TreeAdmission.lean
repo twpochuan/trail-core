@@ -19,6 +19,128 @@ theorem two_from_same_generation (p : Pointer valueType) (a b : valueType) :
     (publish p p.generation a).bind (fun updated => publish updated p.generation b) = none := by
   simp [publish]
 
+/-- Equality of these labels stands for equality of the full wire identifiers. -/
+structure Coordinate where
+  objectKey : Nat × Nat
+  digest : Nat
+  deriving DecidableEq
+
+abbrev Ref := Pointer (Option Coordinate)
+abbrev RequestId := Nat × Nat  -- (caller, request_id) across all keys of one authority
+
+structure Intent where
+  key : Nat
+  expected : Nat
+  target : Option Coordinate
+  deriving DecidableEq
+
+structure Authority where
+  refs : Nat → Ref
+  receipts : RequestId → Option (Intent × Ref)
+
+inductive Reply where
+  | ok (receipt : Ref)
+  | requestConflict | stale | missing | exhausted
+
+def maxGeneration : Nat := 9007199254740991
+
+/-- One atomic step on a well-formed request. The caller supplies exact target availability. -/
+def cas (s : Authority) (available : Coordinate → Bool) (id : RequestId) (r : Intent) :
+    Authority × Reply :=
+  match s.receipts id with
+  | some (old, receipt) => (s, if old = r then .ok receipt else .requestConflict)
+  | none =>
+    match publish (s.refs r.key) r.expected r.target with
+    | none => (s, .stale)
+    | some next =>
+      if !r.target.all available then (s, .missing)
+      else if next.generation ≤ maxGeneration then
+        (⟨fun k => if k = r.key then next else s.refs k,
+          fun i => if i = id then some (r, next) else s.receipts i⟩, .ok next)
+      else (s, .exhausted)
+
+theorem replay_preserves_authority (s : Authority) (available : Coordinate → Bool)
+    (id : RequestId) (r : Intent) (past : Ref) (known : s.receipts id = some (r, past)) :
+    cas s available id r = (s, .ok past) := by
+  simp [cas, known]
+
+theorem changed_intent_rejected (s : Authority) (available : Coordinate → Bool)
+    (id : RequestId) (old new : Intent) (past : Ref)
+    (known : s.receipts id = some (old, past)) (changed : old ≠ new) :
+    cas s available id new = (s, .requestConflict) := by
+  simp [cas, known, changed]
+
+theorem clear_reclaim_and_replay (s : Authority) (available : Coordinate → Bool)
+    (k g : Nat) (old next : Coordinate) (b c : RequestId)
+    (current : s.refs k = ⟨g, some old⟩) (present : available next = true)
+    (freshB : s.receipts b = none) (freshC : s.receipts c = none) (distinct : b ≠ c)
+    (room : g + 2 ≤ maxGeneration) :
+    let clear : Intent := ⟨k, g, none⟩
+    let first := cas s available b clear
+    let second := cas first.1 available c ⟨k, g + 1, some next⟩
+    first.2 = .ok ⟨g + 1, none⟩ ∧ second.2 = .ok ⟨g + 2, some next⟩ ∧
+    second.1.refs k = ⟨g + 2, some next⟩ ∧
+    cas second.1 available b clear = (second.1, .ok ⟨g + 1, none⟩) := by
+  have one : g + 1 ≤ maxGeneration := by omega
+  simp [cas, publish, current, freshB, freshC, distinct, Ne.symm distinct, present, one, room]
+
+/-- A record includes a label for the complete canonical body and its decoded links. -/
+structure Record where
+  coord : Coordinate
+  body : Nat
+  parents : List Coordinate
+  pins : List Coordinate
+
+abbrev History := Record → Prop
+
+def combine (a b : History) : History := fun r => a r ∨ b r
+
+def ParentsAvailable (batch visible : History) : Prop :=
+  ∀ r, batch r → ∀ p ∈ r.parents, ∃ parent, visible parent ∧ parent.coord = p
+
+/-- Readers agree on an entire record for a digest, and on one creation per object. -/
+def Compatible (a b : History) : Prop :=
+  ∀ x y, a x → b y →
+    (x.coord.digest = y.coord.digest ∨
+      (x.coord.objectKey = y.coord.objectKey ∧ x.parents = [] ∧ y.parents = [])) → x = y
+
+theorem compatible_union (a b : History)
+    (ha : ParentsAvailable a a) (hb : ParentsAvailable b (combine a b))
+    (aa : Compatible a a) (bb : Compatible b b) (ab : Compatible a b) :
+    ParentsAvailable (combine a b) (combine a b) ∧ Compatible (combine a b) (combine a b) := by
+  constructor
+  · intro r member p parent
+    rcases member with left | right
+    · obtain ⟨x, hx, eq⟩ := ha r left p parent
+      exact ⟨x, .inl hx, eq⟩
+    · exact hb r right p parent
+  · intro x y hx hy same
+    rcases hx with ax | bx <;> rcases hy with ay | by'
+    · exact aa x y ax ay same
+    · exact ab x y ax by' same
+    · apply (ab y x ay bx ?_).symm
+      exact same.imp Eq.symm (fun ⟨h, l, r⟩ => ⟨h.symm, r, l⟩)
+    · exact bb x y bx by' same
+
+theorem exchange_order_and_retry (a b c : History) :
+    combine (combine (combine a b) c) b = combine (combine a c) b := by
+  funext r
+  apply propext
+  simp only [combine]
+  grind
+
+/-- Later evidence cannot retarget a retained revision. The destination may be absent. -/
+theorem exact_pins_preserved (a b : History) (aa : Compatible a a) (ab : Compatible a b)
+    (x : Record) (stored : a x) (p : Coordinate) :
+    (∃ y, combine a b y ∧ y.coord = x.coord ∧ p ∈ y.pins) ↔ p ∈ x.pins := by
+  constructor
+  · rintro ⟨y, member, same, pin⟩
+    have digest := congrArg Coordinate.digest same.symm
+    have eq : x = y := member.elim (fun h => aa x y stored h (.inl digest))
+      (fun h => ab x y stored h (.inl digest))
+    exact eq.symm ▸ pin
+  · exact fun pin => ⟨x, .inl stored, rfl, pin⟩
+
 abbrev Parents (nodeType : Type) := nodeType → Option nodeType
 
 /-- A nonempty path following child-to-parent edges. -/

@@ -46,3 +46,9 @@ A failure exits nonzero with a JSON `code` and diagnostic on stderr. A stopped c
 The snapshot retains the same authority. If generation 1 was backed up and the live writer cleared the ref at generation 2 afterward, the restored writer could issue a conflicting generation 2. Retire the old writer. Compare the backup with the last confirmed generations, receipts and any later effects. Prefer a newer verified snapshot when available. Reconcile later operations in their original order with the application owner. If any interval is unknown, keep the restore isolated. For a writable peer, initialize a fresh store and import only permitted events.
 
 Run the [CLI rehearsal](../tests/recovery.py) with `python3 -B tests/recovery.py --bin target/debug/trail`. The [Rust cases](../crates/trail-store/src/recovery.rs) additionally compare both brief projections and older review receipts under an active WAL reader.
+
+## Failure boundaries
+
+After `cargo build --locked`, run `python3 -B tests/interruptions.py --bin target/debug/trail` on Linux or macOS. The [test](../tests/interruptions.py) uses disposable stores. It holds a rollback-journal reader open and terminates the child CLI after SQLite starts writing the journal, while the reader prevents commit. It checks the pre-operation state after reopening and retries migration, single-event ingestion, packet import, CAS and rebuild. A separate writer has a 256 KiB file limit and must report a storage error without admitting a partial event.
+
+For backup, the test observes a nonempty temporary snapshot during a large copy, terminates the child and checks that the final database name is absent. A new backup must verify successfully. These exercises cover selected process exits and a file size limit. They leave power loss, device failure, network filesystems and other interruption points unmeasured.

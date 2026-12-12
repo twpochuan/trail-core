@@ -7,16 +7,21 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+TOOLCHAIN = (ROOT / "lean-toolchain").read_text().strip()
 REQUIRED = {
     "Trail.stale_rejected", "Trail.two_from_same_generation", "Trail.ranked_acyclic",
     "Trail.published_or_unchanged_is_acyclic", "Trail.left_only_safe", "Trail.right_only_safe",
     "Trail.independent_publications_can_cycle",
+    "Trail.replay_preserves_authority", "Trail.changed_intent_rejected",
+    "Trail.clear_reclaim_and_replay", "Trail.compatible_union",
+    "Trail.exchange_order_and_retry", "Trail.exact_pins_preserved",
 }
 ALLOWED = {"propext", "Classical.choice", "Quot.sound"}
 
 
 def audit(lean, module, expected, temp):
-    env = dict(os.environ, LEAN_PATH=str(temp))
+    # Queries in the temporary directory cannot discover the repository pin.
+    env = dict(os.environ, LEAN_PATH=str(temp), ELAN_TOOLCHAIN=TOOLCHAIN)
     subprocess.run([lean, "-DwarningAsError=true", "-o", temp / (module.stem + ".olean"), module.name],
                    cwd=module.parent, env=env, check=True, stdout=subprocess.DEVNULL)
     query = temp / "FoundationAudit.lean"
@@ -42,7 +47,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lean", required=True)
     args = parser.parse_args()
-    version = (ROOT / "lean-toolchain").read_text().strip().split(":v")[-1]
+    version = TOOLCHAIN.split(":v")[-1]
     actual = subprocess.check_output([args.lean, "--version"], cwd=ROOT, text=True)
     if f"version {version}," not in actual:
         parser.error(f"expected Lean {version}, found {actual.strip()}")

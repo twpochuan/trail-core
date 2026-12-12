@@ -54,6 +54,8 @@ The model records the actor named in an assertion. Hash validation identifies it
 
 ## P1 - Reliability, measurement and independent checks
 
+The [failure cases](recovery.md#failure-boundaries) and [Git walkthrough](git-exchange.md) run in the Linux x86-64 Foundation job. The [workload results](workload.md) describe a local synthetic history. The [Lean audit](lean.md) is offline and lists the assumptions and relevant implementation tests for each result.
+
 | Work | What to demonstrate |
 |---|---|
 | Failure recovery | Interrupt ingestion, packet import, migration, ref updates, index rebuild and backup. Exercise write failures such as exhausted storage. On reopen, observe a complete state before or after each transaction. An interrupted backup must never be offered as a verified restore point. |

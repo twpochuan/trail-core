@@ -133,6 +133,8 @@ A report reads each matching path once at the selected commit and compares the r
 
 For Rust clients, use `trail_model::parse_json`, `Coordinate::try_from` and `GitAnchor::try_from` directly for request validation. `Store::ingest_value` accepts locally constructed events. Use `Store::ingest` or `Store::import_packet` for external bytes so the decoder can check duplicate keys and the original number tokens.
 
+The [Git exchange walkthrough](docs/git-exchange.md) explores two independent proposals. Git merges their files cleanly. Trail still shows two heads, while the local ref keeps the original decision and its review remains discoverable.
+
 ## Native candidates
 
 The manual workflow packages four native targets from one verified commit on `main`. macOS support is Apple Silicon only. Linux supports x86-64 and ARM64 with GNU libc, and Windows supports x64 MSVC. Each archive ships the executable and the Apache 2.0 license. Candidate runs provide downloadable archives, per-target build manifests, SHA-256 checksums and a version preview. [Native builds and release procedure](docs/native-candidate.md#hosted-candidates-and-releases)
@@ -151,5 +153,7 @@ cargo test --workspace --locked
 Foundation runs on PRs and pushes to `main`. Run `python3 -B tests/release_cases.py` with Python 3.11 or later to check version selection and publication offline. Foundation also builds the CLI and exercises [compatibility and exchange](docs/conformance.md), ref races, recovery, Git comparisons and the recorded handoff on each supported platform. The handoff replay requires full Git history and a Git executable that supports `--no-lazy-fetch`. For the optional offline Lean model, run `python3 tools/check.py --lean` after installing the pinned Lean toolchain, or select an executable with `--lean PATH`. [Foundation workflow](.github/workflows/foundation.yml)
 
 ## Project documents
+
+[Local workload measurements](docs/workload.md) | [Failure recovery](docs/recovery.md#failure-boundaries) | [Offline proof scope](docs/lean.md)
 
 [Engineering roadmap](ROADMAP.md) | [M1 protocol contract (Draft 2)](docs/m1-contract.md) | [M2 implementation plan](docs/m2-implementation-plan.md) | [M2.5 hardening plan](docs/m2-5-hardening-plan.md) | [Cross-application design](docs/cross-application.md) | [Lean model](proofs/TreeAdmission.lean) | [Architecture rules](cratelens.toml)
