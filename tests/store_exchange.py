@@ -209,9 +209,30 @@ def check_cas(binary, root):
     assert accept(reopened, winner, 1) == receipt
     assert response(reopened, "ref", "get", winner["ref_key"]) == receipt
 
+    # Losing a durable table must never turn an accepted ref into a fresh generation.
+    path = root / "cas" / "trail.sqlite3"
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("DROP TABLE refs")
+    reopened.run("ref", "get", winner["ref_key"], error="store_database")
+    reopened.run("init", "--journal", "delete", error="store_database")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+        assert not db.execute("SELECT name FROM sqlite_schema WHERE name='refs'").fetchone()
+
+
+def check_schema(binary, root):
+    path = root / "trail.sqlite3"
+    client = Client(binary, root)
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("PRAGMA journal_mode=DELETE; PRAGMA user_version=2; CREATE TABLE future(x);")
+    before = path.read_bytes()
+    client.run("init", "--journal", "wal", error="unsupported_store_schema")
+    client.run("event", "export", error="unsupported_store_schema")
+    assert path.read_bytes() == before
+
 
 if __name__ == "__main__":
-    checks = {"packet": check_packet, "queries": check_queries, "cas": check_cas}
+    checks = {"packet": check_packet, "queries": check_queries, "cas": check_cas, "schema": check_schema}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, required=True)
     parser.add_argument("--group", choices=["all", *checks], default="all")

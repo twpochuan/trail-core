@@ -13,8 +13,9 @@ use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use serde_json::Value;
 use std::path::Path;
 
+const SCHEMA_VERSION: i64 = 1;
 const SCHEMA: &str = "
-    CREATE TABLE IF NOT EXISTS authority (
+    CREATE TABLE authority (
         singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
         store_id TEXT NOT NULL
     );
@@ -23,8 +24,8 @@ const SCHEMA: &str = "
         hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' ||
         substr(hex(randomblob(2)), 2) || '-' || substr('89ab', 1 + (random() & 3), 1) ||
         substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))
-    ) WHERE NOT EXISTS (SELECT 1 FROM authority);
-    CREATE TABLE IF NOT EXISTS events (
+    );
+    CREATE TABLE events (
         revision_id TEXT PRIMARY KEY NOT NULL,
         origin_store_id TEXT NOT NULL,
         object_ulid TEXT NOT NULL,
@@ -32,14 +33,80 @@ const SCHEMA: &str = "
         is_creation INTEGER NOT NULL CHECK (is_creation IN (0, 1)),
         canonical BLOB NOT NULL
     );
-    CREATE UNIQUE INDEX IF NOT EXISTS one_creation ON events(origin_store_id, object_ulid)
-        WHERE is_creation = 1;
-    CREATE TABLE IF NOT EXISTS parents (
-        child_id TEXT NOT NULL REFERENCES events(revision_id),
-        parent_id TEXT NOT NULL REFERENCES events(revision_id),
-        PRIMARY KEY (child_id, parent_id)
-    ) WITHOUT ROWID;
 ";
+
+fn current_schema(db: &Connection) -> Result<bool, StoreError> {
+    match db
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(StoreError::sqlite)?
+    {
+        SCHEMA_VERSION => Ok(true),
+        0 => Ok(false),
+        _ => Err(StoreError::new(
+            "unsupported_store_schema",
+            "Unsupported store schema",
+        )),
+    }
+}
+
+fn authority(db: &Connection) -> Result<String, StoreError> {
+    let id: String = db
+        .query_row(
+            "SELECT store_id FROM authority WHERE singleton = 1",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(StoreError::sqlite)?;
+    if !trail_model::is_uuid(&id) {
+        return Err(StoreError::new("store_database", "Invalid store identity"));
+    }
+    Ok(id)
+}
+
+// Only a new store or an unversioned WP-01 store can acquire empty ref tables.
+fn initialize(db: &mut Connection, create: bool) -> Result<bool, StoreError> {
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(StoreError::sqlite)?;
+    // A competing initializer may already have finished while we waited.
+    if current_schema(&tx)? {
+        return Ok(false);
+    }
+    let (total, durable, other): (u32, u32, u32) = tx
+        .query_row(
+            "SELECT count(*),
+                count(*) FILTER (WHERE type='table' AND name IN ('authority','events')),
+                count(*) FILTER (WHERE name NOT IN ('authority','events','parents','one_creation'))
+         FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .map_err(StoreError::sqlite)?;
+    match (total, durable, other) {
+        (0, _, _) if create => tx.execute_batch(SCHEMA).map_err(StoreError::sqlite)?,
+        (0, _, _) => {
+            return Err(StoreError::new(
+                "store_database",
+                "Store has not been initialized",
+            ))
+        }
+        (_, 2, 0) => {
+            authority(&tx)?;
+        }
+        _ => {
+            return Err(StoreError::new(
+                "unsupported_store_schema",
+                "Unknown legacy schema",
+            ))
+        }
+    }
+    tx.execute_batch(refs::SCHEMA).map_err(StoreError::sqlite)?;
+    projections::rebuild(&tx)?;
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)
+        .map_err(StoreError::sqlite)?;
+    tx.commit().map_err(StoreError::sqlite)?;
+    Ok(total == 0)
+}
 
 /// Local authority holding immutable event snapshots.
 pub struct Store {
@@ -56,36 +123,38 @@ impl Store {
     /// Set the journal explicitly when requested; new local authorities default to WAL.
     pub fn init_with_journal(dir: &Path, wal: Option<bool>) -> Result<Self, StoreError> {
         std::fs::create_dir_all(dir).map_err(StoreError::io)?;
-        let mut connection = connect(dir, OpenFlags::SQLITE_OPEN_CREATE)?;
-        let initialized: bool = connection.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='authority')",
-            [], |row| row.get(0)).map_err(StoreError::sqlite)?;
-        if let Some(wal) = wal.or_else(|| (!initialized).then_some(true)) {
-            recovery::journal(&connection, wal)?;
-        }
-        let tx = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(StoreError::sqlite)?;
-        tx.execute_batch(SCHEMA).map_err(StoreError::sqlite)?;
-        tx.commit().map_err(StoreError::sqlite)?;
-        Self::load(connection)
+        Self::load(connect(dir, OpenFlags::SQLITE_OPEN_CREATE)?, true, wal)
     }
 
     /// Open a store created by init.
     pub fn open(dir: &Path) -> Result<Self, StoreError> {
-        Self::load(connect(dir, OpenFlags::empty())?)
+        Self::load(connect(dir, OpenFlags::empty())?, false, None)
     }
 
-    fn load(mut connection: Connection) -> Result<Self, StoreError> {
-        let store_id = connection
+    fn load(
+        mut connection: Connection,
+        create: bool,
+        wal: Option<bool>,
+    ) -> Result<Self, StoreError> {
+        let fresh = !current_schema(&connection)? && initialize(&mut connection, create)?;
+        let complete: bool = connection
             .query_row(
-                "SELECT store_id FROM authority WHERE singleton = 1",
+                "SELECT count(*)=4 FROM sqlite_schema WHERE type='table'
+                 AND name IN ('authority','events','refs','ref_receipts')",
                 [],
                 |row| row.get(0),
             )
             .map_err(StoreError::sqlite)?;
-        projections::ensure_schema(&mut connection)?;
-        refs::ensure_schema(&mut connection)?;
+        if !complete {
+            return Err(StoreError::new(
+                "store_database",
+                "Missing durable store tables",
+            ));
+        }
+        let store_id = authority(&connection)?;
+        if let Some(wal) = wal.or(fresh.then_some(true)) {
+            recovery::journal(&connection, wal)?;
+        }
         Ok(Self {
             connection,
             store_id,
@@ -216,7 +285,12 @@ impl Store {
 
     /// Recompute derived indexes from the immutable event bodies.
     pub fn rebuild_indexes(&mut self) -> Result<(), StoreError> {
-        projections::rebuild(&mut self.connection)
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(StoreError::sqlite)?;
+        projections::rebuild(&tx)?;
+        tx.commit().map_err(StoreError::sqlite)
     }
 
     /// Read the exact canonical bytes at a full coordinate.
@@ -260,7 +334,7 @@ mod tests {
     fn store() -> Store {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(SCHEMA).unwrap();
-        Store::load(db).unwrap()
+        Store::load(db, false, None).unwrap()
     }
 
     fn body(object: &str, kind: &str, text: &str, parents: &[&str]) -> Vec<u8> {
