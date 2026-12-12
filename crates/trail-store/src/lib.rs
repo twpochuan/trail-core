@@ -330,6 +330,15 @@ mod tests {
             .ingest(&body(OBJECT, "brief/source", "merge", &[&b, &c]))
             .unwrap()
             .revision_id;
+        let side = store
+            .ingest(&body(OBJECT, "brief/source", "side", &[&a]))
+            .unwrap()
+            .revision_id;
+        // Both b and c already have a child, but neither is an ancestor
+        // of the other or of the new side branch.
+        store
+            .ingest(&body(OBJECT, "brief/source", "alternate", &[&b, &c, &side]))
+            .unwrap();
         for (bad, code) in [
             (
                 body(OBJECT, "brief/source", "second root", &[]),
@@ -351,6 +360,15 @@ mod tests {
                 body(OBJECT, "brief/source", "related parents", &[&merge, &a]),
                 "related_merge_parents",
             ),
+            (
+                body(
+                    OBJECT,
+                    "brief/source",
+                    "mixed parents",
+                    &[&b, &merge, &side],
+                ),
+                "related_merge_parents",
+            ),
         ] {
             assert_eq!(store.ingest(&bad).unwrap_err().code(), code);
         }
@@ -360,6 +378,6 @@ mod tests {
             .connection
             .query_row("SELECT COUNT(*) FROM events", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(count, 4);
+        assert_eq!(count, 6);
     }
 }
