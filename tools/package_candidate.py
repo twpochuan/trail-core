@@ -25,8 +25,8 @@ def digest(path):
     return result.hexdigest()
 
 
-def text(command, cwd=None):
-    return subprocess.check_output(command, cwd=cwd, text=True).strip()
+def text(command, cwd=None, *, env=None):
+    return subprocess.check_output(command, cwd=cwd, text=True, env=env).strip()
 
 
 def dependencies(binary):
@@ -64,11 +64,19 @@ def pack(binary, license_file, archive):
 def build(args):
     source = args.source.resolve(strict=True)
     git = [args.git, "--no-lazy-fetch", "--no-replace-objects", "-C", source]
-    version = text([args.git, "--no-lazy-fetch", "--version"])
-    commit = text([*git, "rev-parse", "--verify", "HEAD"])
-    if commit != args.commit or text([*git, "status", "--porcelain=v1", "--untracked-files=all"]):
+    # Use the same checkout for verification and archiving, including inside Git hooks.
+    git_env = os.environ.copy()
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+                 "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                 "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
+                 "GIT_PREFIX", "GIT_INTERNAL_SUPER_PREFIX", "GIT_NAMESPACE",
+                 "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"):
+        git_env.pop(name, None)
+    version = text([*git, "--version"], env=git_env)
+    commit = text([*git, "rev-parse", "--verify", "HEAD"], env=git_env)
+    if commit != args.commit or text([*git, "status", "--porcelain=v1", "--untracked-files=all"], env=git_env):
         raise ValueError("The source must be a clean checkout at the full requested commit ID")
-    tree = text([*git, "rev-parse", "--verify", f"{commit}^{{tree}}"])
+    tree = text([*git, "rev-parse", "--verify", f"{commit}^{{tree}}"], env=git_env)
     dest = args.out.absolute()
     if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
         raise ValueError("Choose a new or empty output directory")
@@ -77,7 +85,7 @@ def build(args):
         work = Path(temp)
         snapshot = work / "snapshot.tar"
         with snapshot.open("wb") as output:
-            subprocess.run([*git, "archive", "--format=tar", commit], stdout=output, check=True)
+            subprocess.run([*git, "archive", "--format=tar", commit], stdout=output, check=True, env=git_env)
         checkout = work / "source"
         checkout.mkdir()
         with snapshot.open("rb") as archive_input:

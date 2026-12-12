@@ -277,6 +277,24 @@ mod tests {
     }
 
     #[test]
+    fn native_and_wire_values_share_profile_limits() {
+        let mut nested = Value::Null;
+        for _ in 0..MAX_CONTAINERS {
+            nested = Value::Array(alloc::vec![nested]);
+        }
+        for mut value in [
+            serde_json::json!({"z": MAX_SAFE_INTEGER, "a": -MAX_SAFE_INTEGER}),
+            serde_json::json!({"bad key": 1}),
+            Value::from(MAX_SAFE_INTEGER + 1),
+            nested.clone(),
+            Value::Array(alloc::vec![nested]),
+        ] {
+            let parsed = parse_json(&serde_json::to_vec(&value).unwrap());
+            assert_eq!(prepare(&mut value, 0).map(|_| value), parsed);
+        }
+    }
+
+    #[test]
     fn canonical_escaping_and_order_use_decoded_characters() {
         let value =
             parse_json(br#"{"a":"\u007f\u2028\/","\u0022":"\u0000\u000b\b\t\n\f\r"}"#).unwrap();

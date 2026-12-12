@@ -33,7 +33,7 @@ class ReleaseCases(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "existing tag"):
                 versions.release_version(SOURCE, "patch", releases)
 
-    def test_resume_draft_and_replay_publication(self):
+    def test_create_resume_and_replay_publication(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
             sums = []
@@ -50,7 +50,20 @@ class ReleaseCases(unittest.TestCase):
             published = dict(draft, draft=False, assets=assets, html_url="https://example.org/release")
             with (patch("builtins.print"), patch.object(github, "subprocess") as gh,
                   patch.object(github, "api") as api, patch.object(github, "tag_target", return_value=None) as target,
-                  patch.object(github, "existing_release", return_value=draft) as existing):
+                  patch.object(github, "existing_release", return_value=None) as existing):
+                api.side_effect = [dict(draft, assets=[]), dict(draft, assets=assets), {}, published]
+                github.publish(TAG, SOURCE, folder)
+                api.assert_any_call("releases", "--method", "POST", "-f", f"tag_name={TAG}", "-f",
+                                    f"target_commitish={SOURCE}", "-f", f"name={TAG}", "-f",
+                                    f"body={draft['body']}", "-F", "draft=true")
+                gh.run.assert_called_once_with(
+                    ["gh", "release", "upload", TAG, *(folder / name for name in github.ASSETS), "--clobber"],
+                    check=True)
+                api.assert_called_with("releases/1", "--method", "PATCH", "-F", "draft=false")
+
+                gh.run.reset_mock()
+                api.reset_mock()
+                existing.return_value = draft
                 api.side_effect = [dict(draft, assets=assets), {}, published]
                 github.publish(TAG, SOURCE, folder)
                 gh.run.assert_called_once_with(

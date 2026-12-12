@@ -83,7 +83,7 @@ fn run(args: Options, output: &mut impl Write) -> Result<(), Failure> {
             .map_err(|error| Failure::new(error.code, error.message))?,
         Command::Help => writeln!(output, "{}", input::USAGE)?,
         Command::Init(journal) => {
-            if args.store == Path::new(input::DEFAULT_STORE) {
+            if std::path::absolute(&args.store)? == std::path::absolute(input::DEFAULT_STORE)? {
                 protect_default_store(&args.store)?;
             }
             Store::init_with_journal(&args.store, journal)?;

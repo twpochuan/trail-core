@@ -65,7 +65,23 @@ fn authority(db: &Connection) -> Result<String, StoreError> {
 }
 
 // Only a new store or an unversioned WP-01 store can acquire empty ref tables.
-fn initialize(db: &mut Connection, create: bool) -> Result<bool, StoreError> {
+fn initialize(db: &mut Connection, create: bool, wal: Option<bool>) -> Result<bool, StoreError> {
+    if current_schema(db)? {
+        return Ok(false);
+    }
+    // SQLite changes journal mode outside transactions. Choose it before any
+    // other opener can observe a completed schema for a new store.
+    if create
+        && db
+            .query_row(
+                "SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .map_err(StoreError::sqlite)?
+    {
+        recovery::journal(db, wal.unwrap_or(true))?;
+    }
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(StoreError::sqlite)?;
@@ -137,7 +153,7 @@ impl Store {
         create: bool,
         wal: Option<bool>,
     ) -> Result<Self, StoreError> {
-        let fresh = !current_schema(&connection)? && initialize(&mut connection, create)?;
+        let fresh = initialize(&mut connection, create, wal)?;
         let complete: bool = connection
             .query_row(
                 "SELECT count(*)=4 FROM sqlite_schema WHERE type='table'
@@ -153,7 +169,7 @@ impl Store {
             ));
         }
         let store_id = authority(&connection)?;
-        if let Some(wal) = wal.or(fresh.then_some(true)) {
+        if let Some(wal) = wal.filter(|_| !fresh) {
             recovery::journal(&connection, wal)?;
         }
         Ok(Self {
@@ -340,6 +356,18 @@ mod tests {
     }
 
     #[test]
+    fn failed_journal_selection_leaves_no_ready_schema() {
+        // An in-memory database cannot switch to WAL.
+        let mut db = Connection::open_in_memory().unwrap();
+        assert_eq!(
+            initialize(&mut db, true, None).unwrap_err().code(),
+            "journal_unavailable"
+        );
+        assert!(!current_schema(&db).unwrap());
+        assert!(!db.table_exists(None, "authority").unwrap());
+    }
+
+    #[test]
     fn local_and_wire_events_round_trip_unknown_metadata() {
         let mut event =
             trail_model::parse_json(&body(OBJECT, "brief/source", "shared", &[])).unwrap();
@@ -434,7 +462,8 @@ mod tests {
         ] {
             assert_eq!(store.ingest(&bad).unwrap_err().code(), code);
         }
-        assert_eq!(store.get(ORIGIN, OBJECT, &a).unwrap(), root);
+        let canonical = trail_model::decode_event(&root).unwrap().canonical;
+        assert_eq!(store.get(ORIGIN, OBJECT, &a).unwrap(), canonical);
         let count: u32 = store
             .connection
             .query_row("SELECT COUNT(*) FROM events", [], |row| row.get(0))
