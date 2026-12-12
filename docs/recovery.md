@@ -53,8 +53,43 @@ The snapshot retains the same authority. If generation 1 was backed up and the l
 
 Run the [CLI rehearsal](../tests/recovery.py) with `python3 -B tests/recovery.py --bin target/debug/trail`. The [Rust cases](../crates/trail-store/src/recovery.rs) additionally compare both brief projections and older review receipts under an active WAL reader.
 
+## Retry a write after losing the reply
+
+Save the complete request durably **before** sending it. Record which local authority received it. A timeout or a broken output pipe can follow a commit. Treat an unknown outcome separately from an explicit rejection. Stop on integrity errors and follow the recovery procedure above.
+
+**Retry only while the original intent remains authorized.** If the first attempt never committed, a retry can perform the first successful write. For example, a CAS rejected with `target_not_found` can succeed after the target arrives.
+
+| Operation | Success | Explicit rejection | Missing reply |
+|---|---|---|---|
+| `event ingest` | Save the coordinate. | Correct an invalid body or supply missing parents. Investigate a conflicting creation. | Resend the exact body including the original object key. Compare the returned coordinate and read the exact revision. |
+| `event import` | Record the inserted count. | A rejected packet admits no new members. Fix the cause before resubmission. | Resend the saved packet. Only missing members are inserted. Zero on retry cannot tell you how many the first delivery inserted. |
+| `ref cas` | Save the request and receipt. | On `generation_conflict`, read the current ref and reassess. On `request_id_conflict`, recover the original intent. | Repeat the same caller, request ID and entire intent at the same authority. An accepted request returns its original receipt even after another write. Use `ref get` for the present value. |
+| `brief source`, `decide`, `review` | Save the coordinate and exact body. | Correct the rejected input and check the intended parent and pins. | Without a parent, each creation allocates a new key. Reconcile with retained records before trying again. A revision needs the same exact parent and identical inputs, including fixed Git commits for a source. |
+
+For automatic creation retries, prepare a full event with a stable object key. Identical text can describe separate observations. Never infer identity from text. Try the following from the checkout with a built CLI in a disposable directory.
+
+```sh
+(
+set -eu
+work=$(mktemp -d)
+trail() { target/debug/trail --store "$work/store" "$@"; }
+trail init
+cp fixtures/event-2-draft/valid/D1.json "$work/body.json"
+cp fixtures/event-2-draft/cas/claim.json "$work/request.json"
+trail event ingest "$work/body.json" > /dev/null
+trail event ingest "$work/body.json"
+trail ref cas "$work/request.json" > /dev/null
+trail ref cas "$work/request.json"
+trail store check
+)
+```
+
+Expect one event, one ref and one receipt. Run `python3 -B tests/store_exchange.py --bin target/debug/trail --group retry` for simultaneous resends, partial overlap, changed intent and parentless creation. The [restore rehearsal](../tests/recovery.py) shows why the same authority ID alone is insufficient after a restore. Two isolated writers can issue generation 2 with different targets and each pass its own integrity check.
+
 ## Failure boundaries
 
 After `cargo build --locked`, run `python3 -B tests/interruptions.py --bin target/debug/trail` on Linux or macOS. The [test](../tests/interruptions.py) uses disposable stores. It holds a rollback-journal reader open and terminates the child CLI after SQLite starts writing the journal, while the reader prevents commit. It checks the pre-operation state after reopening and retries migration, single-event ingestion, packet import, CAS and rebuild. A separate writer has a 256 KiB file limit and must report a storage error without admitting a partial event.
 
-For backup, the test observes a nonempty temporary snapshot during a large copy, terminates the child and checks that the final database name is absent. A new backup must verify successfully. These exercises cover selected process exits and a file size limit. They leave power loss, device failure, network filesystems and other interruption points unmeasured.
+For the default WAL, the test truncates the log in a disposable store and limits just the writer to one frame. It requires termination by `SIGXFSZ`, exactly one frame and a zero commit marker. After reopening it compares the pre-write events, heads, refs and receipts. For a separate successful attempt it discards stdout, compares a held reader's old snapshot with a fresh reader's new state and checks the reply and state on retry. An interrupted rebuild must leave the original lookup defect visible until a successful retry.
+
+For backup, one child hits the file limit and another is terminated after a nonempty temporary snapshot appears. Neither may publish the final database name. A fresh backup must verify successfully. These exercises cover selected process exits and a file size limit. They leave power loss, device failure, network filesystems and other interruption points unmeasured.
