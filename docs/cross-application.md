@@ -20,6 +20,20 @@ The case numbers identify independent questions. Follow prerequisites in the act
 
 Report partial results at the scope tested. The [full conformance cases](#seven-cross-application-conformance-cases) below retain the stronger requirements for a deployment claiming complete interoperability.
 
+## What stays with the application
+
+The [M3 exercise](m3-history-reads.md#two-readers-one-correction) asks readers to agree on which revisions and links they can see. Two applications may use those facts differently. Start with a small exchange of permitted records and compare what each reader recovers. Introduce a shared operation when the same observable behavior is needed and the existing model falls short.
+
+| Case | Start with | Evidence that would justify more |
+|---|---|---|
+| X1, X2, X7. Relationships | A symmetric link between two questions can have its own identity, reasons and archive history. A question's interpretation of evidence can instead be keyed by the question and source. Model a separately reviewable inference as an ordinary versioned object citing both inputs. Point an objection at that inference revision. | Show a query that object revisions and exact edges cannot support. Before adding verbs or traversal, compare direction, duplicates, withdrawal and whether a second hop has any meaning. A related question need not be a prerequisite. |
+| X2. Affected records | When E2 corrects E1, look up incoming citations of E1. Keep each interpretation and its original pin. The application chooses which claims to review. | Measure many reverse lookups at one cut before adding a batch operation. Demonstrate when indirect dependents need action even if the intermediate conclusion still holds. |
+| X3, X4. Conditional writes | An archive operation can guard the edited questions alone. Publishing a decision may also require that specified evidence remains adopted. Moving a reader's focus need not invalidate either operation. | Test a changed target, an unrelated edit and a new objection that touches no existing ref. A single ref CAS protects only its generation. Checking several known refs can still miss a new objection. Define which writers and imports must participate before promising absence of new objections. |
+| X5. Selective publication | Preview a separate record containing only material approved for publication. Test private text in an old revision, omitted links, free text and backups. Removing a structured link can still leave its contents in prose. | Decide whether counts and hashes of guessable inputs may be disclosed. Verify the policy across real trust domains. A later redaction leaves old revisions in a full export. Sending only a child to an empty store fails the parent check. |
+| X6. Sources and retention | Compare a Git passage with a message or document fragment. State the source identity, version, position units and retained bytes. A stored excerpt can remain readable after an original disappears. | Show which sources should match across editions before indexing a new scheme. Require matching access, retention, deletion and offline recovery needs before sharing a content store. |
+
+Keep session focus, tree layout, ranking and decisions about sufficiency in each application. An atomic edit to several records alone does not require a transaction over several publication refs. First test whether one ref pointing to an immutable selection can express the decision.
+
 ## What must survive composition
 
 | Layer | Shared behavior | What readers compare |

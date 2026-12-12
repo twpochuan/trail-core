@@ -2,7 +2,7 @@
 
 trail-core preserves immutable revisions, exchanges them across stores and lets a named authority publish a decision through a ref. The first client, `trail brief`, follows a decision back to a Git file and the review of that exact decision.
 
-The [M2.5 hardening cases](docs/m2-5-hardening-plan.md) establish a baseline for downstream integration. The next step is to observe a real consumer. Record the workflow, permissions, workload and cost of replay before choosing any of the independent expansion triggers below.
+**Next up is [M3 design and acceptance](docs/m3-history-reads.md).** An agent needs to finish reading the same history after another writer adds evidence. A second reader needs to discover what changed without starting over. The [M2.5 hardening cases](docs/m2-5-hardening-plan.md) give us a full replay to compare against. The current CLI still uses complete event packets.
 
 ## M1 - The minimum contract
 
@@ -39,6 +39,20 @@ Alex records a decision about a file. Blair reviews that revision. From Alex's c
 | P1 | Reliability and measurement | Exercise interrupted operations and measure representative workloads. Extend the [Lean model](proofs/TreeAdmission.lean) with explicit assumptions and relate the results to implementation tests. |
 | P1 | Git exchange experiment | Let an independent contributor submit a scoped change and a second reader replay it. Test two cleanly merged Git branches that leave competing trail revisions. Keep the adapter replaceable. |
 
+## M3 - Read a stable history and catch up
+
+**Planning.** A reader following an investigation and a reader checking a decision both need the exact evidence they saw earlier. They can disagree about whether a correction warrants action. Test the shared read behavior first and keep that judgment in the application.
+
+| Priority | Work | Acceptance |
+|---|---|---|
+| P0 | Decide which local history to retain | Define the starting point, atomic boundaries and gaps. Decide whether readers need [uncaptured states](docs/admission-order.md) before collecting irreplaceable records. |
+| P0 | Read a fixed view within a budget | Pages and detail reads agree with one retained snapshot, including forks and unresolved citations. Readers can distinguish an empty result, an unfinished read and an item too large to return. |
+| P0 | Discover changes and resume | A reader that disconnects, retries and catches up reaches the same state as a fresh replay. A divergent restore or a gap forces a new baseline. |
+| P0 | Preserve compatibility | Replay the [published formats](docs/conformance.md#read-and-write-matrix) at their original coordinates. Define how older readers, stores and saved positions behave across upgrades. |
+| P1 | Evaluate batch reads and read-only receipt lookup separately | Measure the cost of reading known revisions together. Show how an authorized caller could check a lost reply without attempting a write. |
+
+Start with the [two-reader exercise](docs/m3-history-reads.md#two-readers-one-correction). Measure full replay, change discovery and recovery before choosing storage, indexes or a cursor format. The smallest useful contract must work without a second product installation or a migration of its data.
+
 ## When to expand
 
 These are independent triggers. A small team can need arbitration before incremental sync. A large community can exchange evidence through pull requests while retaining separate publishing authorities.
@@ -46,7 +60,7 @@ These are independent triggers. A small team can need arbitration before increme
 | Trigger | Next decision |
 |---|---|
 | X1–X7 - A workflow needs behavior beyond the current contract | Select the relevant [cross-application cases](docs/cross-application.md#when-to-use-each-case). A second application provides evidence for shared semantics. Reserve a full interoperability claim for all seven cases on the named protocol and deployment. |
-| M3 - A reader must page through a stable history, resume after disconnection or recover within a measured budget | Define durable cuts, incremental reads and resumption against that workload. Verify no omissions or duplicate effects across concurrent imports and retries. Choose cursor representation and storage after measuring full replay. |
+| A workflow needs more than the M3 read contract | Use [concrete examples](docs/cross-application.md#what-stays-with-the-application) to test source identity, affected records, disclosure and write preconditions. Show where the existing primitives fall short before extending the wire format. |
 | M4 - Independent machines must arbitrate the same claim or external effect | Identify the authority and test competing writers. Introduce leases only when timed takeover is necessary and the destination can reject an expired holder. Select the backend and measure useful completions under the observed failures. |
 
 Applications own domain types, evidence thresholds, adoption, task selection, ranking and notifications. Keep proposed hierarchy, dependency, supersession and target equivalence rules in the [cross-application design](docs/cross-application.md) until a concrete example distinguishes the alternatives. The [original M2 estimates](docs/m2-implementation-plan.md#estimate-and-later-milestones) describe the first handoff only.

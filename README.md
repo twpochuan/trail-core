@@ -34,7 +34,7 @@ Each record has a stable identity and a history of immutable revisions. **Correc
 
 Applications can use the Rust libraries or the `trail` CLI and its JSON protocol. They can exchange [event packets](docs/git-handoff.md#wire-decision) and reconstruct the same links in a separate SQLite store.
 
-We use [concrete workflows](docs/cross-application.md#when-to-use-each-case) to decide which capabilities belong in the core and which should stay in each application.
+We use [concrete workflows](docs/cross-application.md#when-to-use-each-case) to decide which capabilities belong in the core. The [next design question](docs/m3-history-reads.md) is how an agent can finish reading a large history while another agent corrects the evidence, then catch up on what changed.
 
 We don't yet know the full range of things that can be built on it. That's part of what we're trying to find out.
 
@@ -158,4 +158,4 @@ Foundation runs on PRs and pushes to `main`. Run `python3 -B tests/release_cases
 
 [Local workload measurements](docs/workload.md) | [Failure recovery](docs/recovery.md#failure-boundaries) | [Offline proof scope](docs/lean.md)
 
-[Engineering roadmap](ROADMAP.md) | [M1 protocol contract (Draft 2)](docs/m1-contract.md) | [M2 implementation plan](docs/m2-implementation-plan.md) | [M2.5 hardening plan](docs/m2-5-hardening-plan.md) | [Cross-application design](docs/cross-application.md) | [Lean model](proofs/TreeAdmission.lean) | [Architecture rules](cratelens.toml)
+[Engineering roadmap](ROADMAP.md) | [M1 protocol contract (Draft 2)](docs/m1-contract.md) | [M2 implementation plan](docs/m2-implementation-plan.md) | [M2.5 hardening plan](docs/m2-5-hardening-plan.md) | [M3 history read plan](docs/m3-history-reads.md) | [Cross-application design](docs/cross-application.md) | [Lean model](proofs/TreeAdmission.lean) | [Architecture rules](cratelens.toml)

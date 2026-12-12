@@ -22,6 +22,12 @@ The initial and final sets match, yet only the right writer had C after the firs
 
 Each transaction that adds revisions also records one row with the authority, a local sequence and the sorted set of new IDs. The left writer receives E and D, receives both again, then receives D, C and C. Three deliveries produce two rows. The complete retry adds nothing and the mixed delivery records only C. Rolling back a staged batch removes both its new facts and its order record. There is no partial cut inside a batch.
 
+## When the order of adoption matters
+
+The [M3 read plan](m3-history-reads.md#decide-what-must-survive) starts with event history. The experiment above records only additions. Consider a decision D already present in both stores. One store receives an objection and then adopts D. The other adopts D and then receives the same objection. The final event packets, ref targets and generations can agree. Even the sequence of event additions can agree. Only the first store had the objection at adoption.
+
+If a reader needs that distinction, place each relevant ref change, including a clear, in the same local order as event admissions or bind it atomically to the corresponding event cut. A snapshot taken just before the ref update can miss a concurrent import. Preserve the applicable policy and actual inputs separately when the question concerns what an agent saw or why it acted. A history of arrivals cannot establish either fact.
+
 ## Reproduce the cost comparison
 
 ```sh

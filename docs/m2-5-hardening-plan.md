@@ -33,7 +33,7 @@ Use the [independent reader inputs](independent-reader.md) as the starting point
 
 **Acceptance test.** Give two stores the same decision and Git inputs. Deliver the review to only one store and capture both views. Deliver it to the second store and confirm that the final packets agree. From the earlier captures, reproduce one report with the review and one without it. Check the original passage bytes and the reporting heads. If a client claims to reproduce adoption, include a case where it adopted an older revision even though another head was visible.
 
-**Decide before promising arbitrary historical reads.** Retained captures cover selected observations. If a deployment needs to reconstruct every local admission boundary, record atomic batches within that authority from a documented starting point, including any relevant policy or ref changes. State the unknown range for older data. Revision hashes, ULID time prefixes and per-ref generations cannot recover local arrival order. M3 will choose how readers traverse and resume a long history.
+**Decide before promising arbitrary historical reads.** Retained captures cover selected observations. If a deployment needs to reconstruct every local admission boundary, record atomic batches within that authority from a documented starting point, including any relevant policy or ref changes. State the unknown range for older data. Revision hashes, ULID time prefixes and per-ref generations cannot recover local arrival order. The [M3 plan](m3-history-reads.md) uses these captures to test stable reads and resumption.
 
 ## P0 - Integrity and recovery
 
@@ -72,4 +72,4 @@ Use a replaceable adapter. One option is to store one immutable event record per
 3. Compare the merge with replay in both valid delivery orders. Expect two current heads in the brief and no inherited review on either. Find the original review with `event incoming ORIGIN ULID --rev ID` at the original coordinate. Keep the base adoption until an authorized change.
 4. Replay the retained base packet against the candidate Git tree. Removing a citation on a proposed branch must leave the alert for the adopted version visible. Have another reader recover the original passage and both alternatives from the retained inputs. Repeat with a missing Git object and report the unavailable evidence explicitly.
 
-Use pull requests and GitHub Actions for verification. Keep the fixtures and checks reproducible from this repository. Report the scope of each experiment separately from [M3, M4 and full cross-application support](../ROADMAP.md#when-to-expand).
+Use pull requests and GitHub Actions for verification. Keep the fixtures and checks reproducible from this repository. Report the scope of each experiment separately from [M3 history reads](m3-history-reads.md), [M4 arbitration and full cross-application support](../ROADMAP.md#when-to-expand).

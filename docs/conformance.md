@@ -52,7 +52,7 @@ The [late review case](../tests/exchange_histories.py) uses the full [handoff pa
 | Parent prerequisites | [Packet cases](../tests/store_exchange.py) reject a missing parent atomically. Reversed batches with all required parents in the store or batch succeed. | Preserve ancestry across boundaries. A failed admission cannot advance the acknowledged position. |
 | Rebuild | Rebuilding and redelivering the full packet inserts zero events and preserves all three records. | After rebuild, resume only if the saved position still identifies the same snapshot and remainder. Otherwise signal the need for a new baseline. |
 
-The executable cases split retained inputs in memory and use existing import and export operations. There is no paging API, network disconnect simulation or durable position to validate yet.
+The executable cases split retained inputs in memory and use existing import and export operations. There is no paging API, network disconnect simulation or durable position to validate yet. The [M3 plan](m3-history-reads.md) uses these results to check a future reader across separate requests, interrupted updates and divergent restores.
 
 ## Reproduce the multi-parent cases
 
