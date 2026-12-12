@@ -7,6 +7,7 @@ import sys
 import tempfile
 
 from brief_cases import Case, GUIDE, PASSAGE, REPO_ID, ROOT, at_coordinate, run, same_items
+from git_environment import isolate_git
 from wire_fixtures import Client, canonical, revision
 
 
@@ -134,9 +135,6 @@ if __name__ == "__main__":
     parser.add_argument("--bin", required=True, type=Path)
     parser.add_argument("--git", default=os.environ.get("TRAIL_GIT", "git"))
     args = parser.parse_args()
-    # Never let a parent Git hook redirect writes to its checkout.
-    for name in run([args.git, "rev-parse", "--local-env-vars"]).decode().splitlines():
-        os.environ.pop(name, None)
-    os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    isolate_git(args.git)
     with tempfile.TemporaryDirectory(prefix="trail-exchange-") as directory:
         exchange(Case(Path(directory), args.bin.resolve(strict=True), args.git))

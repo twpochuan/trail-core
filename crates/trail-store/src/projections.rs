@@ -3,7 +3,7 @@ use rusqlite::{params, OptionalExtension, Transaction};
 use serde_json::Value;
 use trail_model::{decode_event, Event};
 
-const SCHEMA: &str = "
+pub(crate) const SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS parents (
         child_id TEXT NOT NULL REFERENCES events(revision_id),
         parent_id TEXT NOT NULL REFERENCES events(revision_id),

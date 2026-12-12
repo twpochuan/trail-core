@@ -91,6 +91,8 @@ Read current heads using `event get ORIGIN ULID`. Add `--rev ID` for an immutabl
 
 **Before sharing a packet**, check that the recipient may see the entire event history, including earlier drafts. Import can change the current heads of an existing object. The receiving application decides which revisions to adopt and how to authenticate the recorded authors.
 
+`event export` reads the stored history without recomputing every revision ID. To verify the local history first, run `store check`. If writers may advance between commands, export from an isolated [verified snapshot](docs/recovery.md) to share exactly what was checked. Import validates the packet again at the receiver.
+
 ### Keep local history safe
 
 `trail init` creates `.trail/store/.gitignore` with a single `*` rule for the default store under the current directory. This includes `--store .trail/store`, `--store ./.trail/store` and the corresponding absolute path. Existing ignore files are preserved. If you have your own rules or use a custom directory, verify that they cover the database and its journal files. Commit only `.trail/repo-id` to share the repository identity.

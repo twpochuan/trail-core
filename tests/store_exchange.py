@@ -63,6 +63,7 @@ def check_packet(binary, root):
 
     # D1 cites the exact S1 revision before its destination arrives.
     sender.ingest(decision)
+    assert response(sender, "store", "check")["events"] == 1
     assert sender.read(decision, revision(decision)) == canonical(decision) + b"\n"
     sender.read(source, revision(source), error="revision_not_found")
     assert response(sender, "event", "import", "-", body=packet()) == {"inserted": 0}

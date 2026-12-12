@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+from git_environment import isolate_git
+
 ID = "00112233-4455-4677-8899-aabbccddeeff"
 OTHER = "00112233-4455-4677-8899-aabbccddee00"
 PATH = "docs/A #1%25.md"
@@ -176,6 +178,7 @@ if __name__ == "__main__":
     parser.add_argument("--bin", type=Path, required=True)
     parser.add_argument("--git", required=True)
     args = parser.parse_args()
+    isolate_git(args.git)
     with TemporaryDirectory(prefix="trail-immutable-git-") as temp:
         for storage_format in ("sha1", "sha256"):
             run(args.bin.resolve(), args.git, Path(temp), storage_format)

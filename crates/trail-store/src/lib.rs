@@ -221,7 +221,7 @@ fn connect(dir: &Path, flags: OpenFlags) -> Result<Connection, StoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::schema::{current_schema, initialize, SCHEMA};
+    use crate::schema::{current_schema, initialize};
     use serde_json::json;
 
     const ORIGIN: &str = "11111111-1111-4111-8111-111111111111";
@@ -231,7 +231,7 @@ mod tests {
 
     fn store() -> Store {
         let db = Connection::open_in_memory().unwrap();
-        db.execute_batch(SCHEMA).unwrap();
+        schema::create_current(&db).unwrap();
         Store::load(db, false, None).unwrap()
     }
 

@@ -29,13 +29,19 @@ Opening a recognized WP-01 store normally migrates it, including on `store check
 
 ## Diagnose a failed check
 
-The checker reads one SQLite snapshot. It recomputes canonical bytes and IDs, replays event admission with parent checks in a separate in-memory store, replays accepted requests in generation order and compares replies, local targets and generations. It then compares event metadata, parents, heads, edges, string annotations, anchors and the presence of the named lookup indexes. Memory grows with retained history. This is a logical consistency check. It cannot authenticate an actor or discover a consistent rollback or a completely erased unreferenced history without an external record.
+The checker reads one SQLite snapshot. It recomputes canonical bytes and IDs, replays event admission with parent checks in a separate in-memory store, replays accepted requests in generation order and compares replies, local targets and generations. It checks SQLite foreign keys, runs `PRAGMA integrity_check` for physical consistency and compares event metadata, parents, heads, edges, string annotations, anchors and the presence of the named lookup indexes. Memory grows with retained history. Ordinary opens of current stores skip these full checks.
+
+If an event disappears, surviving events can still replay successfully. A parent link or an indexed assertion can be the last evidence that the missing revision existed. Before rebuilding lookups or migrating WP-01, the store checks these local references. An unresolved external citation remains valid. Detecting a consistent rollback or the loss of an event with no remaining trace requires an external record.
+
+A verified copy describes the destination. SQLite can reconstruct physical indexes during copying. Check the source separately when diagnosing the original. Ordinary `event export` reads stored IDs and bodies without verifying the history. Use a verified, isolated snapshot for an export that must match the check.
 
 A failure exits nonzero with a JSON `code` and diagnostic on stderr. A stopped check leaves later stages unverified.
 
 | Code | Action |
 |---|---|
-| `index_mismatch` | Durable history replayed successfully. Preserve the original, run `trail --store "$LIVE" store rebuild` and reopen with `store check`. Rebuild verifies durable records, rebuilds lookups and compares them within one writer transaction. Success prints `{"code":"ok"}`. |
+| `history_inconsistent` | A local reference points to a missing event. Either the history or the reference may be damaged. Stop writes and preserve the original, including journal files. Compare with a trusted backup or external records. Rebuild, migration and verified copies refuse to discard this evidence. |
+| `sqlite_integrity_error` | Isolate the store. Inspect the SQLite diagnostics and compare with a known good backup before deciding how to recover. Do not assume that only a lookup is damaged. |
+| `index_mismatch` | History replay, local references and SQLite checks passed, but a derived lookup differs. Preserve the original, run `trail --store "$LIVE" store rebuild` and reopen with `store check`. Rebuild verifies durable records and references, rebuilds lookups and checks the result within one writer transaction. Success prints `{"code":"ok"}`. |
 | `damaged_history` | Stop writes. Event identity, ancestry, receipt replay or local ref state failed. Recover from a verified snapshot. |
 | `store_database` | Verification could not finish. Check the reported stage. Missing authority, events, refs or receipts require a verified backup. |
 | `store_busy`, `store_io`, `store_permission_denied` | Resolve the lock, storage or permission issue before repeating the operation. |

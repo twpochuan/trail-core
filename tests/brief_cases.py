@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 
+from git_environment import isolate_git
 from handoff_compare import assert_same
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -238,6 +239,7 @@ def main():
     parser.add_argument("--git", default=os.environ.get("TRAIL_GIT", "git"))
     parser.add_argument("--group", choices=("brief", "readback", "all"), default="all")
     args = parser.parse_args()
+    isolate_git(args.git)
     with tempfile.TemporaryDirectory(prefix="trail-brief-") as home:
         case = Case(Path(home), args.bin.resolve(strict=True), args.git)
         h = history(case)
