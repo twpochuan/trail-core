@@ -8,16 +8,9 @@ import tempfile
 
 from git_environment import isolate_git
 from handoff_compare import assert_same
+from replay_handoff import revision_args, run
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def run(argv, *, data=None):
-    return subprocess.run(argv, input=data, stdout=subprocess.PIPE, check=True).stdout
-
-
-def revision_args(coord):
-    return [coord["origin_store_id"], coord["object_ulid"], "--rev", coord["revision_id"]]
 
 
 def observed_handoff(trail, record, decision, git, reviewed):
@@ -72,20 +65,37 @@ def observed_handoff(trail, record, decision, git, reviewed):
         {"reporting_head": decision, "evidence": source, **anchor, "bytes_hex": passage.hex()}]}
 
 
-def capture_older_adoption(trail, packet, saved, original):
+def capture_older_adoption(trail, packet, decision):
     trail("event", "import", packet)
-    decision = original["decision"]["coordinate"]
     successor = json.loads(trail("brief", "decide", "-", obj={
         "actor": "editor", "parent": decision, "cites": [], "text": "Drop the pin."}))
     # Adopt the original only after the successor is visible.
     request = {"op": "cas", "ref_key": "refs/adopted", "caller": "publisher",
                "request_id": "keep", "expected_generation": 0, "target": decision}
-    trail("ref", "cas", "-", obj=request)
-    saved.write_bytes(trail("event", "export"))
-    adopted = json.loads(trail("ref", "get", request["ref_key"]))["target"]
-    assert adopted == decision
+    receipt = json.loads(trail("ref", "cas", "-", obj=request))
+    state = json.loads(trail("ref", "get", request["ref_key"]))
+    assert state == receipt == {"code": "ok", "generation": 1, "target": decision}
+    # Application evidence stays private and outside the exported event history.
+    return {"authority": json.loads(trail("store", "check"))["store_id"],
+            "scope": "Full synthetic handoff", "policy": "retain-approved/1",
+            "approved": decision, "request": request, "receipt": receipt,
+            "ref": state, "head": successor}
+
+
+def check_older_adoption(trail, folder, audit, original):
+    trail("event", "import", folder / "events.json")
+    saved = json.loads(audit.read_bytes())
+    assert saved["inputs"] == json.loads((folder / "observed.json").read_bytes())["inputs"]
+    assert saved["policy"] == "retain-approved/1" and saved["scope"] == "Full synthetic handoff"
+    assert saved["authority"] != json.loads(trail("store", "check"))["store_id"]
+    request = saved["request"]
+    assert json.loads(trail("ref", "get", request["ref_key"])) == {
+        "code": "ok", "generation": 0, "target": None}
+    assert saved["receipt"] == saved["ref"]
+    adopted = saved["ref"]["target"]
+    assert adopted == request["target"] == saved["approved"] == original["decision"]["coordinate"]
     report = json.loads(trail("brief", "check", "--coordinate", "-", obj=adopted))
-    assert report == {"heads": [successor], "reviews": [], "evidence": [], "unresolved": []}
+    assert report == {"heads": [saved["head"]], "reviews": [], "evidence": [], "unresolved": []}
 
     body = json.loads(trail("event", "get", *revision_args(adopted)))
     assert body == original["decision"]["body"]
@@ -101,7 +111,6 @@ def capture_older_adoption(trail, packet, saved, original):
     pin, = source["annotations"]["core/anchors"]
     assert pin == {"target": passage["target"], "at": passage["at"]}
     assert trail("brief", "open", "-", obj=pin).hex() == passage["bytes_hex"]
-    return {"decision": original["decision"], "report": report, "passages": []}
 
 
 def adoption_and_disclosure(client, early, late, packet, decision, source):
@@ -128,8 +137,12 @@ def adoption_and_disclosure(client, early, late, packet, decision, source):
         "actor": "publisher", "stance": "verifies", "to": proposal, "text": "Approved."}))
     sender("ref", "cas", "-", obj={**adoption, "target": proposal})
     submission = json.loads(sender("event", "export"))
+    pin, = json.loads(sender("event", "get", *revision_args(source)))["annotations"]["core/anchors"]
+    passage = sender("brief", "open", "-", obj=pin)
     for receiver, request, receipt in adopted:
         receiver("event", "import", "-", obj=submission)
+        assert json.loads(receiver("event", "import", "-", obj=submission)) == {"inserted": 0}
+        receiver("store", "rebuild")
         assert json.loads(receiver("event", "export")) == submission
         view = json.loads(receiver("brief", "check", "--coordinate", "-", obj=decision))
         assert view["heads"] == [proposal] and view["evidence"] == []
@@ -141,16 +154,22 @@ def adoption_and_disclosure(client, early, late, packet, decision, source):
         assert json.loads(receiver("ref", "cas", "-", obj=request)) == receipt
         trusted = json.loads(receiver("event", "get", *revision_args(current["target"])))
         assert trusted["edges"] == [{"verb": "cites", "to": source}]
+        assert receiver("brief", "open", "-", obj=pin) == passage
 
-    # A private store can point outward without writing a backlink to the public store.
-    public = early("event", "export")
+    def public_view():
+        return (early("event", "export"), early("ref", "get", adoption["ref_key"]),
+                early("event", "incoming", *revision_args(decision)),
+                early("brief", "check", "--coordinate", "-", obj=decision))
+
+    public = public_view()
     private = client("private")
-    note = json.loads(private("brief", "review", "-", obj={
-        "actor": "private-reviewer", "stance": "contradicts", "to": decision,
-        "text": "Synthetic restricted observation."}))
-    body = json.loads(private("event", "get", *revision_args(note)))
-    assert body["edges"] == [{"verb": "contradicts", "to": decision}]
-    assert early("event", "export") == public
+    for target in (decision, proposal):
+        note = json.loads(private("brief", "review", "-", obj={
+            "actor": "private-reviewer", "stance": "contradicts", "to": target,
+            "text": "Synthetic restricted observation."}))
+        body = json.loads(private("event", "get", *revision_args(note)))
+        assert body["edges"] == [{"verb": "contradicts", "to": target}]
+        assert public_view() == public
     print("PASS independent adoption, receipt replay and private reference isolation")
 
 
@@ -170,10 +189,12 @@ def replay(args, work):
     def git(*words):
         return run([*git_command, "--literal-pathspecs", "-C", repo, *words])
 
+    stores = work / "live"
+
     def client(name):
         def trail(*words, obj=None):
             data = json.dumps(obj).encode() if obj is not None else None
-            return run([args.bin, "--git", args.git, "--repo", repo, "--store", work / name,
+            return run([args.bin, "--git", args.git, "--repo", repo, "--store", stores / name,
                         "--repo-id", record["repo_id"], "--binding", binding,
                         "--at", record["comparison_commit"], *words], data=data)
 
@@ -185,27 +206,58 @@ def replay(args, work):
     complete = json.loads(packet.read_bytes())
     before = [e for e in complete["events"] if e["revision_id"] != record["review"]["revision_id"]]
     late("event", "import", "-", obj={**complete, "events": before})
-    captures = []
+
+    def replay_command(folder, action, repository=repo, filename="observed.json"):
+        return [sys.executable, "-B", ROOT / "tests/replay_handoff.py", "--bin", args.bin,
+                "--repo", repository, "--git", args.git, "--record", folder,
+                action, folder / filename]
+
+    def capture(name, receiver):
+        folder = work / name
+        folder.mkdir()
+        (folder / "events.json").write_bytes(receiver("event", "export"))
+        (folder / "decision.json").write_bytes(shared.read_bytes())
+        inputs = {"repo_id": record["repo_id"], "binding_commit": binding,
+                  "comparison_commit": record["comparison_commit"]}
+        (folder / "observation.json").write_text(json.dumps(inputs), encoding="utf-8")
+        run(replay_command(folder, "--save"))
+        return json.loads((folder / "observed.json").read_bytes())
+
     for receiver, reviewed in [(early, True), (late, False)]:
-        saved = work / ("reviewed.json" if reviewed else "pending.json")
-        saved.write_bytes(receiver("event", "export"))
-        captures.append((saved, observed_handoff(receiver, record, decision, git, reviewed)))
+        observed = capture("reviewed" if reviewed else "pending", receiver)["observed"]
+        assert_same(observed_handoff(receiver, record, decision, git, reviewed), observed)
 
     delivery = json.loads(late("event", "import", packet))
     assert delivery == {"inserted": 1}
     assert early("event", "export") == late("event", "export")
     assert json.loads(early("event", "export")) == complete
-    # Both live stores now agree. Their earlier captures still differ.
-    _, original = captures[0]
-    saved = work / "older-adoption.json"
-    captures.append((saved, capture_older_adoption(client("adopter"), packet, saved, original)))
-    for saved, observed in captures:
-        reconstructed = run([sys.executable, "-B", ROOT / "tools/read_handoff.py", "--packet", saved,
-                             "--coordinate", shared, "--repo", repo, "--repo-id", record["repo_id"],
-                             "--at", record["comparison_commit"], "--binding", binding, "--git", args.git])
-        assert_same(observed, json.loads(reconstructed))
-    print("PASS independent handoff replay, review visibility and exact evidence for older adoption")
+    audit = work / "private-adoption.json"
+    adopter = client("adopter")
+    adoption = capture_older_adoption(adopter, packet, decision)
+    older = capture("older", adopter)
+    audit.write_text(json.dumps({**adoption, "inputs": older["inputs"]}), encoding="utf-8")
     adoption_and_disclosure(client, early, late, packet, decision, record["source"])
+
+    # The two live receivers converged. Their distinct earlier reports must still replay.
+    stores.rename(work / "offline")
+    for folder in ("reviewed", "pending", "older"):
+        run(replay_command(work / folder, "--verify"))
+    original = json.loads((work / "reviewed/observed.json").read_bytes())["observed"]
+    assert older["observed"]["decision"] == original["decision"] and not older["observed"]["passages"]
+    check_older_adoption(client("fresh"), work / "older", audit, original)
+    missing = work / "empty.git"
+    run([*git_command, "init", "--bare", "-q", missing])
+    failed = subprocess.run(replay_command(work / "reviewed", "--verify", missing), capture_output=True)
+    assert failed.returncode and b"commit_unavailable" in failed.stderr, failed
+    # Agreement between today's two readers cannot replace the saved observation.
+    reviewed = work / "reviewed"
+    altered = json.loads((reviewed / "observed.json").read_bytes())
+    altered["observed"]["report"]["reviews"] = []
+    (reviewed / "altered.json").write_text(json.dumps(altered), encoding="utf-8")
+    failed = subprocess.run(replay_command(reviewed, "--verify", filename="altered.json"),
+                            capture_output=True)
+    assert failed.returncode and b"Handoff differs at reviews" in failed.stderr, failed
+    print("PASS offline handoff replay, review visibility, older adoption and missing Git history")
 
 
 if __name__ == "__main__":
