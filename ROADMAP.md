@@ -1,49 +1,52 @@
 # trail-core roadmap
 
-The production core supports the first Git handoff. The manual native workflow packages macOS Apple Silicon, Linux x86-64 and ARM64 GNU, and Windows x64 MSVC. [Observed handoff](docs/git-handoff.md) · [Candidate and release procedure](docs/native-candidate.md#hosted-candidates-and-releases)
+trail-core preserves immutable revisions, exchanges them across stores and lets a named authority publish a decision through a ref. The first client, `trail brief`, follows a decision back to a Git file and the review of that exact decision.
 
-## The first workflow
-
-Alex records a decision based on a file in Git. Blair reviews it. When the project adopts a later commit, Alex wants to know which decisions deserve another look, what the reviewer said, and which file they both saw. The first client, `trail brief`, answers from facts published by the core. Clients choose what to prioritize and when to notify people.
-
-Walk through five steps on paper. (1) Alex shares a permanent object ID and an exact revision. (2) Blair attaches an attributed review that either verifies or contradicts that revision. (3) With only Alex's original coordinate, another reader finds the review and its stance. (4) At a later adopted commit, the reader finds decisions citing the same Git path, flags changed evidence for review, and can still open the old evidence by its pin. (5) A replacement client reproduces those facts using the published format. For each step, record the input, result and deciding authority.
+The next milestone is [M2.5 core hardening and interoperability foundations](docs/m2-5-hardening-plan.md). Work on the core and downstream applications can proceed in parallel. Preserve permitted evidence that would be impossible to recover later. Choose new shared behavior when a concrete workflow shows what two readers need to agree on.
 
 ## M1 - The minimum contract
 
-| Decision | First-release contract |
+The [M1 contract](docs/m1-contract.md) defines the wire rules. The [recorded handoff](docs/git-handoff.md#wire-decision) retained `trail-core/event/2-draft` for events and `trail-core/packet/1` for exchange. Keep valid historical data readable under its original format and preserve its meaning across releases.
+
+| Invariant | What a reader can rely on |
 |---|---|
-| Permanent identity | Use the immutable pair `(origin_store_id, object_ulid)` as the object primary key. Mint each object ULID once and preserve the originating store ID across copies and moves. Edges address this key and the relevant revision ID. Human-readable aliases such as `notes` live in namespaced annotations or local refs. Two stores may each have a `notes`. An ambiguous alias lookup returns the matching coordinates. Reject conflicting creation records for the same permanent key. |
-| Revision identity and encoding | Identify an immutable revision as `sha256:<lowercase-hex>` over the UTF-8 bytes of its versioned event body canonicalized with JSON Canonicalization Scheme (RFC 8785). The body includes origin, parents, edges and annotations. Carry the derived ID outside the hashed body. Reject duplicate object keys, invalid Unicode and numbers outside the integer range from -(2^53 - 1) through 2^53 - 1. Numeric tokens use integer notation only. Reject fractions and exponents. Require nonempty visible ASCII member names (U+0021 through U+007E) throughout the body, JCS ordering of decoded names, and canonical integer tokens (including rejection of `-0`). Preserve Unicode string values without normalization. Keep array order. Require a sorted, unique array of parent revision IDs. Reject the same digest paired with different canonical bytes. [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) |
-| First three relationships | `cites` runs from a citing record to the source revision, `verifies` from a review or evidence record to the revision it supports, and `contradicts` from an objection to the revision it challenges. All three pin an exact target revision in v1 and retain the author of the assertion. A correction keeps the earlier pin readable. A challenge can put a conclusion in dispute. A change to evidence behind a rejected approach can make it worth revisiting. Acceptance belongs to the client. Defer `parent`, `depends_on` and `supersedes` to the later cross-application scope. |
-| Git anchors | Each entry in `core/anchors` has a stable `target` and an immutable `at`. The structured `target` contains the scheme, declared repository UUID and repository-relative UTF-8 path. The `at` record holds the Git object format, full commit and blob IDs, and optionally a line range such as 10-25 within that blob. Index by `target` across all commits. Open historical evidence using `at`. Repository identity survives a clone. The path is repo-relative and case-sensitive. Renames need an explicit mapping to connect the two logical targets. |
-| Refs, release and leases | A named authority accepts a compare-and-swap (CAS) only at the observed generation. Clearing a ref with `target: null` also advances its generation. Replaying an accepted request with the same intent returns its original receipt. Reject unsupported control options explicitly. Add a lease only when a consumer needs timed takeover and the destination of the work can reject an expired holder. |
-| SQLite and Git transport | Plan for SQLite WAL on supported local filesystems. Specify checkpoints, long-lived readers, consistent backups, and rollback-journal behavior where needed. WAL permits overlapping reads and writes with one writer at a time. An external Git adapter may store one immutable event per file under `events/ab/<hash>.jsonl` on a dedicated orphan branch. Import verifies identity and predecessors and preserves forks. Each ref retains its own authority. |
+| Identity | The permanent key is `(origin_store_id, object_ulid)`. A revision adds the SHA-256 digest of the versioned canonical body. Preserve the original key, Unicode values, canonical bytes and exact pins. Conflicting creations fail. Aliases can be ambiguous. |
+| History | Revisions form a graph within one object. Preserve concurrent heads and old reads through corrections and merges. A merge names incomparable parents of that object. |
+| Claims | `cites`, `verifies` and `contradicts` point from the assertion to an exact revision. A review of one revision gives no endorsement to its successor. Clients decide what to accept. |
+| Exchange | Import a packet atomically. For compatible histories with all parents available, delivery order and duplicate delivery preserve the same event set. Preserve unresolved edge coordinates and unfamiliar data allowed by the format. |
+| Publication | Within one authority, compare-and-swap (CAS) checks the observed generation. Clearing advances it. Retrying an accepted request with the same intent returns its original receipt. Event exchange leaves local refs and receipts with their authority. |
 
-**How a brief finds changed evidence.** Resolve the selected Git revision (for example, `HEAD`) once to an immutable commit. At one history cut, compare the anchors on current heads and on exact source revisions cited by those heads. Retain separate findings for forked heads. Look up the requested `target` and compare the pinned blobs in the same Git object format. A new commit with the same blob leaves the file evidence current. A different blob marks the file evidence as changed, including when the edit is outside the cited lines. The client can then decide whether the cited passage or conclusion was affected. Report a missing path separately from an unavailable commit. Listing all k visible matches takes at least k result visits.
+## M2 - Available today
 
-The M1 handoff includes the edge schema, four linked event bodies, a two-store alias lookup, Git comparison outcomes and the CAS contract. For a tree, name the authority that maintains the whole constraint. Two individually acyclic updates can form a cycle when combined. [M1 protocol contract, Draft 2](docs/m1-contract.md) | [Cross-application specification](docs/cross-application.md)
+Alex records a decision about a file. Blair reviews that revision. From Alex's coordinate, another reader can find the review, compare the cited file with a later commit and open the old passage. The [observed handoff](docs/git-handoff.md) and [independent reader](docs/independent-reader.md) demonstrate this workflow.
 
-## M2 - The production core and its first client
+| Delivered | Scope |
+|---|---|
+| Rust libraries and CLI | The CLI calls the SQLite store and both use the pure model. [CrateLens rules](cratelens.toml) check those boundaries. The [M2 plan](docs/m2-implementation-plan.md) records the implementation and acceptance criteria. |
+| Local recovery | The Rust API provides `Store::backup` and `Store::rebuild_indexes`. [Recovery tests](crates/trail-store/src/recovery.rs) cover WAL and rollback journals, reopening a backup and preserving local authority state. |
+| Git evidence | The logical target is a declared repository UUID and an exact path. The pin records the object format, commit, blob and optional lines. A brief checks current heads and their direct citations. A change anywhere in the blob produces `file_changed`, even outside the cited lines. Renames need an explicit mapping. |
+| Native verification | [Foundation](.github/workflows/foundation.yml) checks pull requests and pushes to main. The [manual candidate workflow](docs/native-candidate.md#hosted-candidates-and-releases) packages and exercises relocated archives on macOS Apple Silicon, Linux x86-64 and ARM64 GNU, and Windows x64 MSVC. |
 
-| Order | Work | Deliverable |
+## M2.5 - Core hardening and interoperability foundations
+
+**Planned.** Protect the existing contract and make a handoff reproducible after more evidence arrives. No second application is required to start these tasks. The [hardening plan](docs/m2-5-hardening-plan.md) gives each work item a verification case.
+
+| Priority | Work | Evidence of completion |
 |---|---|---|
-| 1 | Create the Rust workspace and apply the CrateLens dependency rules to its actual modules. The CLI calls the store. Both share the pure model. | Create, revise and read an object by permanent ID and revision. Conditionally update or clear a ref. |
-| 2 | Implement the three pinned relationships, event exchange and the Git anchor lookup for the first workflow. | From the original coordinate, retrieve a review and its stance. From a Git path, find records with changed file evidence and open the prior version. |
-| 3 | Deliver the thin `trail brief` client against a real Git history. | Complete one handoff task and record the steps and time to the first actionable result. Use observed gaps to prioritize changes. |
-| 4 | Build the verified source on all four supported native targets. | Unpack and relocate each archive, verify its license, exchange events and exercise a ref CAS using the delivered executable. Publish the archive digests alongside the candidates. |
+| P0 | Compatibility and exchange | Independent implementations can replay versioned examples, malformed inputs and CAS traces. Compatible histories survive reordering, forwarding, retries and index rebuilds. |
+| P0 | Capture and recovery | Reproduce an earlier review from retained inputs. Restore the ref generations and receipts present at backup time. Identify gaps in the retained history. |
+| P0 | Authority and disclosure | Demonstrate that accepting a packet cannot grant approval or write authority. Define the checks needed before accepting external submissions or handling restricted material. |
+| P1 | Reliability and measurement | Exercise interrupted operations and measure representative workloads. Extend the [Lean model](proofs/TreeAdmission.lean) with explicit assumptions and relate the results to implementation tests. |
+| P1 | Git exchange experiment | Let an independent contributor submit a scoped change and a second reader replay it. Test two cleanly merged Git branches that leave competing trail revisions. Keep the adapter replaceable. |
 
-Use compilation and dependency checks as part of development. Exercise operations where a mistake could lose data or overwrite a decision, such as two writers competing at one generation. Installation checks start with a candidate package. Performance work follows a workload that affects a user. [CrateLens architecture rules](cratelens.toml)
+## When to expand
 
-## Verification and expansion
+These are independent triggers. A small team can need arbitration before incremental sync. A large community can exchange evidence through pull requests while retaining separate publishing authorities.
 
-The Lean model captures generation-based publication and acyclicity assumptions. Once the production CAS contract stabilizes, an offline proof tool can connect a theorem to a release entry point. Basic v1 can ship independently. Describe each formal guarantee at the level actually proved. [Lean model](proofs/TreeAdmission.lean)
-
-| Trigger | Scope |
+| Trigger | Next decision |
 |---|---|
-| A second independent application needs cross-store interoperability | Start X1-X7. Extend the first three relationships to all six, and add heterogeneous exchange, shared discovery, reversible alignment, local acceptance and trust-domain isolation. Claim full cross-application support when all seven behaviors hold for the specified deployment. |
-| A reader needs to follow a long history | M3 adds fixed cuts, incremental reads, resumption after disconnection and rebuildable indexes. Set budgets from that reader's recovery workload. |
-| Workers need cross-machine claims or large-scale coordination | M4 adds the required backend, leases and cross-machine arbitration. Measure active workers and useful completed work. Clients choose tasks, assignments and proposed merges. |
+| X1–X7 - A workflow needs behavior beyond the current contract | Select the relevant [cross-application cases](docs/cross-application.md#when-to-use-each-case). A second application provides evidence for shared semantics. Reserve a full interoperability claim for all seven cases on the named protocol and deployment. |
+| M3 - A reader must page through a stable history, resume after disconnection or recover within a measured budget | Define durable cuts, incremental reads and resumption against that workload. Verify no omissions or duplicate effects across concurrent imports and retries. Choose cursor representation and storage after measuring full replay. |
+| M4 - Independent machines must arbitrate the same claim or external effect | Identify the authority and test competing writers. Introduce leases only when timed takeover is necessary and the destination can reject an expired holder. Select the backend and measure useful completions under the observed failures. |
 
-## Schedule
-
-The original estimates for one engineer were **3–5 working days for the M1 contract** and **1–2 weeks for the local Git workflow**. Candidate verification now uses the four native runners listed in the packaging procedure.
+Applications own domain types, evidence thresholds, adoption, task selection, ranking and notifications. Keep proposed hierarchy, dependency, supersession and target equivalence rules in the [cross-application design](docs/cross-application.md) until a concrete example distinguishes the alternatives. The [original M2 estimates](docs/m2-implementation-plan.md#estimate-and-later-milestones) describe the first handoff only.

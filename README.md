@@ -1,8 +1,26 @@
 # trail-core
 
-trail-core is a Rust core for tools that exchange immutable revisions and publish decisions through named references. The Rust libraries provide an embeddable core. The `trail` CLI exposes its JSON protocol for scripts, agents and other applications. It stores immutable Draft 2 events in SQLite, exchanges them as atomic packets, and publishes local named refs with compare-and-swap.
+trail-core helps people and AI agents trace a decision back to its evidence. When a source changes, they can start from that source and find decisions worth revisiting.
 
-[Engineering roadmap](ROADMAP.md) | [M1 protocol contract (Draft 2)](docs/m1-contract.md) | [M2 implementation plan](docs/m2-implementation-plan.md) | [Cross-application contract](docs/cross-application.md) | [Lean model](proofs/TreeAdmission.lean) | [Architecture rules](cratelens.toml)
+## Why trail-core exists
+
+Your team puts a proposed restore procedure on hold because a reviewer spots a gap in the guide. It leaves out the step for recovering a key offline. Six months later, someone adds the missing instructions.
+
+Git shows you exactly what changed in the guide. The reason that edit matters might be buried in a closed pull request, a teammate's notes or an old agent session. **How would the next maintainer know to look for a proposal they never saw?**
+
+## How the next maintainer finds it
+
+The author uses `trail brief` to record the proposal and cite the original passage in `docs/restore.md`. The reviewer attaches the objection to that exact version of the proposal.
+
+With those records and the Git history, the next maintainer can run `trail brief check --path docs/restore.md`. The report identifies the proposal, shows the objection and flags the changed file. The maintainer can reopen the original passage and judge whether the new instructions address the concern.
+
+If someone revises the proposal, each review stays with the version the reviewer actually read. That keeps an old objection in context and prevents an earlier endorsement from carrying over to an unreviewed change.
+
+[Walk through the restore example](docs/m1-contract.md#five-step-paper-walkthrough) or [replay a handoff using this repository's Git history](docs/git-handoff.md#replay).
+
+## Build a tool with trail-core
+
+Embed the Rust libraries or use the `trail` CLI and its JSON protocol. Each source, decision and review has a stable identity and immutable revisions. Tools can exchange [Draft 2 events](docs/git-handoff.md#wire-decision) in atomic packets and reconstruct the same links in a separate SQLite store. Each application decides which revisions to adopt and can publish its choice through a local named reference using compare-and-swap.
 
 ## Store and retrieve an event
 
@@ -32,6 +50,8 @@ trail --store ./second ref get refs/work/restore
 ```
 
 Read current heads using `event get ORIGIN ULID`. Add `--rev ID` for an immutable read. Use `event incoming ORIGIN ULID --rev ID` for incoming edges and `alias lookup FILE` for an exact string-annotation match on any head. Ref CAS and alias lookup accept the JSON requests in the [wire contract](docs/m1-contract.md). A stored request receipt can be replayed after clearing or reclaiming the ref.
+
+**Before sharing a packet**, check that the recipient may see the entire event history, including earlier drafts. Import can change the current heads of an existing object. The receiving application decides which revisions to adopt and how to authenticate the recorded authors.
 
 ### Keep local history safe
 
@@ -65,13 +85,13 @@ trail brief check --path docs/spec.md
 trail brief open anchor.json
 ```
 
-The coordinate report lists the object's current heads, exact review targets and authors, directly cited evidence, and unresolved direct citations. A path report finds the heads that still rely on a matching pin. Use exact repository-relative names. Absolute paths, empty components, `.` and `..` return `invalid_path`. Each evidence row includes `target` and `at`. Pass those two fields together as `anchor.json` to read the original bytes. A file change concerns the entire blob, including changes outside the cited lines. The event packet and immutable Git objects also suffice to [reconstruct the handoff independently](docs/independent-reader.md).
+The coordinate report lists the object's current heads, exact review targets and authors, directly cited evidence, and unresolved direct citations. A path report finds the heads that still rely on a matching pin. Use exact repository-relative names. Absolute paths, empty components, `.` and `..` return `invalid_path`. Each evidence row includes `target` and `at`. Pass those two fields together as `anchor.json` to read the original bytes. A file change concerns the entire blob, including changes outside the cited lines.
+
+**To reproduce a report**, preserve the event packet used for the reading and the required Git objects and commit IDs. `--at` selects the Git comparison. Later imports can change the reviews visible at that same commit. See [how to capture and replay a handoff](docs/independent-reader.md).
 
 A report reads each matching path once at the selected commit and compares the resulting tree entry with every historical pin. Rust callers receive `BriefFacts` from `Store::brief_for_path` and `Store::brief_for_object`. The snapshot holds heads, citations, unresolved coordinates, current reviews and anchors grouped by revision. Use `Store::get` for complete event bytes.
 
 For Rust clients, use `trail_model::parse_json`, `Coordinate::try_from` and `GitAnchor::try_from` directly for request validation. `Store::ingest_value` accepts locally constructed events. Use `Store::ingest` or `Store::import_packet` for external bytes so the decoder can check duplicate keys and the original number tokens.
-
-Read the [observed contract handoff and candidate format decision](docs/git-handoff.md) for an example using this repository's own Git history.
 
 ## Native candidates
 
@@ -89,3 +109,7 @@ cargo test --workspace --locked
 ```
 
 Foundation runs on PRs and pushes to `main`. Run `python3 -B tests/release_cases.py` with Python 3.11 or later to check version selection and publication offline. Foundation also builds the CLI and exercises event exchange, ref races, Git comparisons and the recorded handoff on each supported platform. The handoff replay requires full Git history and a Git executable that supports `--no-lazy-fetch`. For the optional offline Lean model, run `python3 tools/check.py --lean` after installing the pinned Lean toolchain, or select an executable with `--lean PATH`. [Foundation workflow](.github/workflows/foundation.yml)
+
+## Project documents
+
+[Engineering roadmap](ROADMAP.md) | [M1 protocol contract (Draft 2)](docs/m1-contract.md) | [M2 implementation plan](docs/m2-implementation-plan.md) | [M2.5 hardening plan](docs/m2-5-hardening-plan.md) | [Cross-application design](docs/cross-application.md) | [Lean model](proofs/TreeAdmission.lean) | [Architecture rules](cratelens.toml)

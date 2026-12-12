@@ -10,11 +10,24 @@ A receiving reader can inspect the exact decision, its object's current heads, t
 | Comparison commit | The full immutable Git commit ID to compare against the evidence pins. The optional binding commit defaults to the comparison commit. |
 | Git executable | A Git version that accepts `--no-lazy-fetch`. Object reads also disable replacement objects. |
 
+## Capture the inputs
+
+The event packet fixes the visible history. The comparison commit fixes the Git tree. For example, a review that arrives tomorrow can target today's decision without changing either the decision ID or the comparison commit.
+
+`trail event export` includes the entire store's event history. Use a store whose full history is permitted for the recipient. Export first, then import that packet into a fresh store and run the production checks there without other writers. Give the independent reader the same packet. Exporting a live store after reading it can include intervening writes.
+
+Record the resolved binding and comparison commits explicitly. The CLI defaults both selectors to `HEAD` and this reader defaults the binding to the comparison commit. When a decision has newer revisions, `brief check --coordinate` reports current heads. Use `event incoming ORIGIN ULID --rev ID` to find reviews of the exact earlier decision.
+
+The packet omits local refs, receipts and application policy. If the question concerns which revision a team adopted, retain that decision and its policy inputs separately. To restore the store's own authority, use a [complete backup](../README.md#keep-local-history-safe). The [M2.5 plan](m2-5-hardening-plan.md) describes additional checks for these different uses.
+
+## Replay and compare
+
 Run the Python standard-library reader from an ordinary source checkout.
 
 ```sh
 python3 tools/read_handoff.py --packet packet.json --coordinate decision.json \
-  --repo ./repository --repo-id "$REPO_ID" --at "$COMMIT" --git "$GIT" > reconstructed.json
+  --repo ./repository --repo-id "$REPO_ID" --binding "$BINDING_COMMIT" \
+  --at "$COMMIT" --git "$GIT" > reconstructed.json
 ```
 
 The reader recomputes canonical event digests, derives heads from parent links and joins edges by all three coordinate fields. It reads immutable Git trees with `ls-tree -z` and opens the pinned blobs directly. It expects previously admitted events and complete ancestry. Event admission and ref arbitration belong to the writing authority.
