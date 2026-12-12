@@ -6,34 +6,20 @@ use trail_model::{parse_json, valid_coordinate, WireError};
 
 const MAX_GENERATION: i64 = 9_007_199_254_740_991;
 
-pub(crate) fn ensure_schema(connection: &mut Connection) -> Result<(), StoreError> {
-    let count: i64 = connection.query_row(
-        "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('refs', 'ref_receipts')",
-        [], |row| row.get(0),
-    ).map_err(StoreError::sqlite)?;
-    if count == 2 {
-        return Ok(());
-    }
-    let tx = connection
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(StoreError::sqlite)?;
-    tx.execute_batch(
-        "CREATE TABLE IF NOT EXISTS refs (
-            ref_key TEXT PRIMARY KEY NOT NULL,
-            generation INTEGER NOT NULL CHECK(generation BETWEEN 0 AND 9007199254740991),
-            target TEXT NOT NULL
-         ) WITHOUT ROWID;
-         CREATE TABLE IF NOT EXISTS ref_receipts (
-            caller TEXT NOT NULL,
-            request_id TEXT NOT NULL,
-            intent TEXT NOT NULL,
-            reply TEXT NOT NULL,
-            PRIMARY KEY(caller, request_id)
-         ) WITHOUT ROWID;",
-    )
-    .map_err(StoreError::sqlite)?;
-    tx.commit().map_err(StoreError::sqlite)
-}
+pub(crate) const SCHEMA: &str = "
+    CREATE TABLE refs (
+        ref_key TEXT PRIMARY KEY NOT NULL,
+        generation INTEGER NOT NULL CHECK(generation BETWEEN 0 AND 9007199254740991),
+        target TEXT NOT NULL
+    ) WITHOUT ROWID;
+    CREATE TABLE ref_receipts (
+        caller TEXT NOT NULL,
+        request_id TEXT NOT NULL,
+        intent TEXT NOT NULL,
+        reply TEXT NOT NULL,
+        PRIMARY KEY(caller, request_id)
+    ) WITHOUT ROWID;
+";
 
 fn invalid() -> StoreError {
     StoreError::new("invalid_request", "Invalid control request")
@@ -209,7 +195,7 @@ mod tests {
     fn generation_limit_preserves_receipt_and_refusal_precedence() {
         let mut db = Connection::open_in_memory().unwrap();
         db.execute_batch(crate::SCHEMA).unwrap();
-        ensure_schema(&mut db).unwrap();
+        db.execute_batch(SCHEMA).unwrap();
         let make = |key, id, generation, target: Value| {
             json!({"op":"cas","ref_key":key,
             "caller":"alex","request_id":id,"expected_generation":generation,"target":target})

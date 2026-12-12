@@ -1,9 +1,8 @@
 use crate::error::StoreError;
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, OptionalExtension, Transaction};
 use serde_json::Value;
 use trail_model::{decode_event, Event};
 
-const SCHEMA_VERSION: i64 = 1;
 const SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS parents (
         child_id TEXT NOT NULL REFERENCES events(revision_id),
@@ -38,46 +37,8 @@ const SCHEMA: &str = "
     CREATE INDEX IF NOT EXISTS anchors_by_path ON event_anchors(repo, path, source);
 ";
 
-fn version(conn: &Connection) -> Result<i64, StoreError> {
-    conn.pragma_query_value(None, "user_version", |r| r.get(0))
-        .map_err(StoreError::sqlite)
-}
-
-pub(crate) fn ensure_schema(conn: &mut Connection) -> Result<(), StoreError> {
-    if version(conn)? == SCHEMA_VERSION {
-        return Ok(());
-    }
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(StoreError::sqlite)?;
-    match version(&tx)? {
-        0 => {
-            tx.execute_batch(SCHEMA).map_err(StoreError::sqlite)?;
-            repopulate(&tx)?;
-            tx.pragma_update(None, "user_version", SCHEMA_VERSION)
-                .map_err(StoreError::sqlite)?;
-        }
-        SCHEMA_VERSION => {}
-        _ => {
-            return Err(StoreError::new(
-                "unsupported_store_schema",
-                "Unsupported store schema",
-            ))
-        }
-    }
-    tx.commit().map_err(StoreError::sqlite)
-}
-
-pub(crate) fn rebuild(conn: &mut Connection) -> Result<(), StoreError> {
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(StoreError::sqlite)?;
+pub(crate) fn rebuild(tx: &Transaction<'_>) -> Result<(), StoreError> {
     tx.execute_batch(SCHEMA).map_err(StoreError::sqlite)?;
-    repopulate(&tx)?;
-    tx.commit().map_err(StoreError::sqlite)
-}
-
-fn repopulate(tx: &Transaction<'_>) -> Result<(), StoreError> {
     tx.execute_batch(
         "DELETE FROM event_edges; DELETE FROM event_strings;
         DELETE FROM event_anchors; DELETE FROM parents; UPDATE events SET is_creation=0;",
