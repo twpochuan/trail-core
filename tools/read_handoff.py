@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -70,6 +71,14 @@ class ObservationError(ValueError):
 class Repository:
     def __init__(self, args):
         self.command = [str(args.git), "--no-lazy-fetch", "--no-replace-objects", "-C", str(args.repo)]
+        # A hook's repository and object database must not override --repo.
+        self.env = os.environ.copy()
+        for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+                     "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                     "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
+                     "GIT_PREFIX", "GIT_INTERNAL_SUPER_PREFIX", "GIT_NAMESPACE",
+                     "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"):
+            self.env.pop(name, None)
         self.read("--version")
         self.format = self.read("rev-parse", "--show-object-format=storage").decode().strip()
         self.oid_length = {"sha1": 40, "sha256": 64}[self.format]
@@ -89,7 +98,7 @@ class Repository:
                 raise ValueError("The tracked repository declaration differs from the supplied binding")
 
     def read(self, *args, data=None):
-        result = subprocess.run([*self.command, *args], input=data, capture_output=True)
+        result = subprocess.run([*self.command, *args], input=data, capture_output=True, env=self.env)
         if result.returncode or result.stderr:
             raise ValueError("Git read failed: " + result.stderr.decode(errors="replace").strip())
         return result.stdout
@@ -117,7 +126,7 @@ class Repository:
         for index, part in enumerate(components):
             if self.kind(tree) is None:
                 raise ObservationError("object_unavailable")
-            entries = self.read("ls-tree", "-z", tree)
+            entries = self.read("ls-tree", "--full-tree", "-z", tree)
             wanted = part.encode("utf-8")
             for entry in entries.split(b"\0"):
                 metadata, separator, name = entry.partition(b"\t")

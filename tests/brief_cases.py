@@ -7,6 +7,8 @@ import subprocess
 import sys
 import tempfile
 
+from handoff_compare import assert_same
+
 ROOT = Path(__file__).resolve().parents[1]
 REPO_ID = "950a962c-3b32-4c48-acd3-56e450c1440a"
 GUIDE = "docs/guide.txt"
@@ -158,7 +160,6 @@ def verify_brief(case, h):
 
 
 def compare_readers(case, coord):
-    from handoff_compare import assert_same
     # Freeze the public inputs before running either reconstruction.
     packet = case.root / "packet.json"
     shared = case.root / "decision.json"
@@ -198,9 +199,15 @@ def verify_readback(case, h):
     assert [p["bytes_hex"] for p in changed["passages"]] == [b"First line.\r\n".hex()]
     assert changed["report"]["evidence"][0]["evidence"] == source
 
-    reader = [sys.executable, ROOT / "tools/read_handoff.py", "--coordinate", case.root / "decision.json",
-              "--repo", case.repo, "--repo-id", REPO_ID, "--at", case.last, "--git", case.git_exe]
     packet = case.root / "packet.json"
+    nested = [sys.executable, ROOT / "tools/read_handoff.py", "--coordinate", case.root / "decision.json",
+              "--repo", case.repo / "docs", "--at", case.last, "--git", case.git_exe, "--repo-id"]
+    reader = [*nested, REPO_ID]
+    hook = dict(os.environ, GIT_DIR=str(case.root / "unrelated.git"), GIT_WORK_TREE=str(case.root))
+    readback = subprocess.run([*reader, "--packet", packet], env=hook, check=True, capture_output=True)
+    assert_same(changed, json.loads(readback.stdout))
+    conflict = subprocess.run([*nested, REPO_ID[:-1] + "0", "--packet", packet], capture_output=True)
+    assert conflict.returncode and b"declaration differs" in conflict.stderr
     modified = json.loads(packet.read_bytes())
     body = {**changed["decision"]["body"], "parents": [decision["revision_id"]],
             "annotations": {"example/data": {"": 1}}}

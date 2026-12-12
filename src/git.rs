@@ -5,17 +5,8 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use trail_model::is_uuid;
 
-fn uuid(value: &str) -> bool {
-    value.len() == 36
-        && value.bytes().enumerate().all(|(i, b)| {
-            if matches!(i, 8 | 13 | 18 | 23) {
-                b == b'-'
-            } else {
-                b.is_ascii_digit() || (b'a'..=b'f').contains(&b)
-            }
-        })
-}
 fn identity(bytes: &[u8]) -> Result<&str, GitError> {
     let raw = bytes
         .strip_suffix(b"\r\n")
@@ -23,7 +14,7 @@ fn identity(bytes: &[u8]) -> Result<&str, GitError> {
         .unwrap_or(bytes);
     std::str::from_utf8(raw)
         .ok()
-        .filter(|s| uuid(s))
+        .filter(|s| is_uuid(s))
         .ok_or_else(|| {
             GitError::new(
                 "invalid_repo_id",
@@ -47,7 +38,7 @@ impl GitReader {
         binding: &str,
     ) -> Result<Self, GitError> {
         let git = Git::connect(executable, repo)?;
-        if explicit.is_some_and(|s| !uuid(s)) {
+        if explicit.is_some_and(|s| !is_uuid(s)) {
             return Err(GitError::new(
                 "invalid_repo_id",
                 "Invalid explicit repository ID",

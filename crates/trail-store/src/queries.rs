@@ -87,7 +87,18 @@ pub(crate) fn incoming(
     .map(Value::Array)
 }
 
+fn check_path(path: &str) -> Result<(), StoreError> {
+    if !trail_model::valid_git_path(path) {
+        return Err(StoreError::new(
+            "invalid_path",
+            "Expected a root-relative Git path",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn anchors(db: &Connection, repo: &str, path: &str) -> Result<Value, StoreError> {
+    check_path(path)?;
     select(db,"SELECT e.origin_store_id,e.object_ulid,e.revision_id,a.anchor,
             NOT EXISTS (SELECT 1 FROM parents p WHERE p.parent_id=e.revision_id)
         FROM event_anchors a JOIN events e ON e.revision_id=a.source
@@ -155,6 +166,7 @@ pub(crate) fn brief_for_path(
     repo: &str,
     path: &str,
 ) -> Result<Value, StoreError> {
+    check_path(path)?;
     let tx = db.transaction().map_err(StoreError::sqlite)?;
     let rows=select(&tx,"WITH evidence AS (
             SELECT DISTINCT e.revision_id,e.origin_store_id,e.object_ulid FROM event_anchors a

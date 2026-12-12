@@ -72,8 +72,8 @@ brief = ["git", "git_tree"]
 "" = ["trail_store", "trail_store::events", "trail_store::error"]
 input = []
 client = ["trail_store", "trail_store::events", "trail_store::error"]
-git = []
-git_tree = []
+git = ["trail_model::wire"]
+git_tree = ["trail_model::anchor"]
 brief = []
 "git_tree::tests" = []
 
@@ -123,6 +123,7 @@ targets = [{ name = "trail", kind = ["bin"], crate_types = ["bin"], path = "src/
 dependencies = [
     { name = "serde", requirement = "^1", features = ["derive"], source = "registry+https://github.com/rust-lang/crates.io-index" },
     { name = "serde_json", requirement = "^1", source = "registry+https://github.com/rust-lang/crates.io-index" },
+    { name = "trail-model", requirement = "*", path = "crates/trail-model" },
     { name = "trail-store", requirement = "*", path = "crates/trail-store" },
 ]
 
