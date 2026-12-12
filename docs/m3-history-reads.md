@@ -24,6 +24,19 @@ Repeat with a decision and a late review using the [recorded handoff](conformanc
 
 A **cut** identifies a complete state within one retained local history. An object revision identifies immutable content. The same revision can be present at one cut and absent at another. The Git comparison selected by `trail brief --at` is independent of both.
 
+### Choose what the reader must recover
+
+For each workload, name the view, the inputs it covers and the answer required after a disconnect.
+
+| Reader | Acceptance at the end of an interval |
+|---|---|
+| Rebuild a current view | Compare with a full replay at the upper cut under the same rules and access scope. For a replica of all events, compare the complete set including superseded revisions. For a projection, compare every promised field. |
+| Reconstruct intermediate history | Also compare the ordered local commits and the answer at each promised boundary. Include ref-only changes if the scope covers adoption. A partial history must identify gaps even when the final view is correct. |
+
+The [closure and reopening case](admission-order.md#same-revisions-different-commits) distinguishes these requirements with identical final packets. Establish the first guarantee for the two-reader exercise. Test the stronger one where a consumer needs it. Neither requires a global clock across stores.
+
+At one cut, distinguish the records present, the subset a caller may access, the exact inputs actually delivered and the conclusion an agent records. An agent can cite an old notice and a newer forecast together. Moving the whole store back to an earlier cut would lose the forecast. Use explicit observations and pins where those distinctions matter. [X8 and X10](cross-application.md#candidate-cases-for-m3) test mixed observations and late reports.
+
 ### Finish a fixed read
 
 - Keep the query and ordering fixed across pages. Use the same cut and visibility scope for the corresponding detail reads. Recheck access on resumption. A saved position grants no access. If the original read can no longer be served safely, stop and require a fresh read.
@@ -38,19 +51,21 @@ Apply changes and persist the corresponding position together, or make replay sa
 
 **Interrupt the batch.** Set a budget that fits either change alone. If delivery splits the batch, stop after receiving just one change. Reopen the reader and verify that its published view and applied position are still at A. Resume or redeliver and compare the result with B. If the reader requires a whole batch per page, verify that it reports the size problem, stays at A and can retry with a sufficient budget.
 
-Test restart, index rebuild, interrupted delivery and two restored copies that diverge under the same authority. Resume only when the saved position still identifies the required history and remaining results. On a gap, expired history or an incompatible position, discard partial results and request a new baseline. Never combine the first pages of one history with the last pages of another.
+Test restart, index rebuild, interrupted delivery and two restored copies that diverge under the same authority. Resume only when the saved position still identifies the required history and remaining results. On a gap, expired history or an incompatible position, discard partial results and request a new baseline. Never combine the first pages of one history with the last pages of another. Rebuilding a current view leaves any missing interval in the historical record unknown.
 
 ### Decide what must survive
 
-Start with the [retained observations](independent-reader.md) and [local admission study](admission-order.md). Compare the cost of selected snapshots with a baseline and retained changes. State where coverage starts and which intermediate cuts can be reconstructed. Choose a retention period against the reader's recovery needs. A permanent log of every local operation remains optional.
+Start with the [retained observations](independent-reader.md) and [local admission study](admission-order.md). Answer the [retention questions](admission-order.md#retention-questions) before collecting long-lived records. State where coverage starts and which intermediate cuts can be reconstructed. A permanent log of every local operation remains optional.
 
 The first exercise covers events. A view that also promises historical adoption must account for ref updates and clears even when no new revision arrives. Keep local authority data out of event packets. Preserve current format tags, canonical bytes and pins. Test old data on the new reader, incompatible readers on upgraded stores and saved positions across upgrades against the [compatibility matrix](conformance.md#read-and-write-matrix).
 
 ## Delivery and measurement
 
-1. **Establish the reference results.** Turn the synthetic case into self-contained fixtures with before and after packets and expected queries. Run the existing [exchange checks](conformance.md#run-locally) as the starting point. Compare against isolated full replays before changing storage.
-2. **Exercise bounded reads.** Test concurrent writes between requests and process restarts without keeping a database transaction open while an agent reasons. Measure the work needed for one page separately from its output size.
-3. **Exercise incremental recovery.** Compare the recovered result with a fresh replay after each supported interruption. Include discovery, transfer, application and checkpoint costs. The [existing workload](workload.md#separate-history-size-matching-reviews-and-update-size) starts with a known update and omits discovery.
+1. **M3-A. Establish the reference results.** Turn the two-reader exercise into self-contained fixtures. Save the packets, intended commit groups and expected observations independently. Start with the [exchange checks](conformance.md#run-locally) and compare isolated replays before changing storage.
+2. **M3-B. Exercise bounded reads.** Test concurrent writes between requests and process restarts without keeping a database transaction open while an agent reasons. Measure the work needed for one page separately from its output size.
+3. **M3-C. Exercise incremental recovery.** Compare the recovered result with the chosen reference after each supported interruption. Include discovery, transfer, application and checkpoint costs. The [existing workload](workload.md#separate-history-size-matching-reviews-and-update-size) starts with a known update and omits discovery.
+4. **M3-D. Measure from the start.** Alongside M3-A, vary [reader population and shared citations](workload.md#many-agents-sharing-evidence) independently of the number of concurrent processes. Measure one correction and the work of finding readers still citing the original.
+5. **M3-E. Verify each change.** Run compatibility checks and rebuild deterministic views from permitted inputs under fixed rules. Compare results with an independent calculation. Use [X8–X12](cross-application.md#candidate-cases-for-m3) selectively and report the exact cases exercised.
 
 Record history size, match count, changes per commit, response bytes, elapsed time, peak memory and disk use. Compare normal updates, full replay and recovery against a consumer's stated budget. Consider materializing current heads only if long revision chains make that lookup a bottleneck. Include the cost of writes and index rebuilds. Measure integrity checks and verified backups separately. Bounded output alone says little about their memory use. Use deterministic correctness checks in CI and report timings with their environment.
 

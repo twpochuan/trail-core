@@ -20,6 +20,42 @@ The case numbers identify independent questions. Follow prerequisites in the act
 
 Report partial results at the scope tested. The [full conformance cases](#seven-cross-application-conformance-cases) below retain the stronger requirements for a deployment claiming complete interoperability.
 
+## Candidate cases for M3
+
+X8–X12 are optional design exercises for the [M3 read plan](m3-history-reads.md). They leave the X1–X7 interoperability criteria unchanged. Start with ordinary records, exact citations and isolated replays. Keep the application rules and expected answers with the test inputs. Identify any behavior that needs a new core guarantee.
+
+### X8. Independent agent observations
+
+A departure notice changes from east (N1) to west (N2). All three agents originally cited N1. A later forecast F reaches all three. At the same final cut, compare the authorized observer's records with the inputs actually delivered to each agent.
+
+| Agent | Recorded delivery | Current plan |
+|---|---|---|
+| A | N1, N2, F | Cite N2 and F. The earlier plan still cites N1. |
+| B | N1 and F only | Keep N1 and F. The newer forecast must remain available even though the notice is old. |
+| C | N1, N2, F | Record a reason for questioning N2 and keep the plan based on N1 and F. |
+
+Check both the plan and the delivery record. B and C agree on the destination for different reasons. Make delivery explicit in the fixture. Without a complete delivery record, report receipt as unknown. A self-reported actor name grants no access. The application controls delivery, visibility and belief. Use [X5](#seven-cross-application-conformance-cases) separately for disclosure claims.
+
+### X9. Intermediate history
+
+Run [the same revisions in different commits](admission-order.md#same-revisions-different-commits). Compare the final view and the view after the first import. A reader claiming ordered replay must distinguish a visible closure from a closure and reopening committed together. Remove the intermediate evidence in a control run and require an explicit gap. For an adoption history, also exercise a ref update with no new event.
+
+### X10. Multiple time domains
+
+Start with an open route. In one simulated calendar a closure takes effect Tuesday, a witness observes it Wednesday and an author records the report Thursday. The local store admits it in batch 7. A correction in batch 8 moves the effective date to Thursday. The application applies the latest admitted report at each cut.
+
+Ask whether the route was open on Wednesday. The answers at cuts 6, 7 and 8 must be open, closed and open. Repeat the query at cut 7 after the correction. It must still say closed. Run another calendar with the same day labels and different facts. Keep the results separate. Applications define calendar identity, occurrence, observation, authorship, correction and effective dates. Local commit order determines when each report became available here.
+
+### X11. Many readers and writers
+
+Use the [shared evidence workload](workload.md#many-agents-sharing-evidence). Verify original pins, current citing revisions and unrelated records before and after a sparse update, retry and rebuild. Then vary the number of concurrent readers and writers independently. Record failures and latency alongside the before and after views. Actor count alone says nothing about concurrency.
+
+### X12. Reconstruct derived knowledge
+
+From each current plan in X8, collect the source editions it cites. A separate rule lists agents whose plan still cites N1. The expected result is B and C. A delivery query for N2 returns A and C. Discard only the derived indexes in a disposable copy, rebuild under the same rule version and access scope, and compare both lists and their exact pins with the expected results. Rebuild again after redelivery.
+
+The store rebuild covers [core lookups](recovery.md#diagnose-a-failed-check). The application rebuilds its own views. Retain decisions, observations and any generated text cited as evidence. Withhold a required input in a separate control and report the resulting gap.
+
 ## What stays with the application
 
 The [M3 exercise](m3-history-reads.md#two-readers-one-correction) asks readers to agree on which revisions and links they can see. Two applications may use those facts differently. Start with a small exchange of permitted records and compare what each reader recovers. Introduce a shared operation when the same observable behavior is needed and the existing model falls short.
