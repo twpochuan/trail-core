@@ -205,7 +205,11 @@ def check_retry(binary, root):
     assert first["object_ulid"] != second["object_ulid"]
     change = {**create, "parent": first, "text": "Revise"}
     left, right = race(client, [change] * 2, ("brief", "decide"))
-    assert left == right and left["object_ulid"] == first["object_ulid"]
+    assert left == right and left != first
+    obj = first["origin_store_id"], first["object_ulid"]
+    assert response(client, "event", "get", *obj) == [left]
+    revised = response(client, "event", "get", *obj, "--rev", left["revision_id"])
+    assert revised["parents"] == [first["revision_id"]] and revised["text"] == change["text"]
     assert response(client, "store", "check")["events"] == 7
 
 

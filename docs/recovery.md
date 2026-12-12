@@ -67,6 +67,7 @@ Save the complete request durably **before** sending it. Record which local auth
 For automatic creation retries, prepare a full event with a stable object key. Identical text can describe separate observations. Never infer identity from text. Try the following from the checkout with a built CLI in a disposable directory.
 
 ```sh
+(
 set -eu
 work=$(mktemp -d)
 trail() { target/debug/trail --store "$work/store" "$@"; }
@@ -78,6 +79,7 @@ trail event ingest "$work/body.json"
 trail ref cas "$work/request.json" > /dev/null
 trail ref cas "$work/request.json"
 trail store check
+)
 ```
 
 Expect one event, one ref and one receipt. Run `python3 -B tests/store_exchange.py --bin target/debug/trail --group retry` for simultaneous resends, partial overlap, changed intent and parentless creation. The [restore rehearsal](../tests/recovery.py) shows why the same authority ID alone is insufficient after a restore. Two isolated writers can issue generation 2 with different targets and each pass its own integrity check.
