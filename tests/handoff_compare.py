@@ -11,12 +11,16 @@ def normalized(observation):
     if set(report) != {"heads", "reviews", "evidence", "unresolved"}:
         raise AssertionError("Unexpected brief report fields")
 
+    def encoded(value):
+        # Python equality conflates booleans and integers, even in nested annotations.
+        return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
     def sorted_rows(rows):
         if not isinstance(rows, list):
             raise AssertionError("Expected a row array")
-        return sorted(rows, key=lambda row: json.dumps(row, sort_keys=True, separators=(",", ":")))
+        return sorted(map(encoded, rows))
 
-    return {"decision": observation["decision"], "passages": sorted_rows(observation["passages"]),
+    return {"decision": encoded(observation["decision"]), "passages": sorted_rows(observation["passages"]),
             **{name: sorted_rows(rows) for name, rows in report.items()}}
 
 

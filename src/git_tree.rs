@@ -83,6 +83,26 @@ impl Git {
 
     fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(&self.exe);
+        // A hook may export bindings for its own checkout. Select ours with -C.
+        for key in [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_COMMON_DIR",
+            "GIT_INDEX_FILE",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            "GIT_IMPLICIT_WORK_TREE",
+            "GIT_GRAFT_FILE",
+            "GIT_SHALLOW_FILE",
+            "GIT_PREFIX",
+            "GIT_INTERNAL_SUPER_PREFIX",
+            "GIT_NAMESPACE",
+            "GIT_CONFIG",
+            "GIT_CONFIG_COUNT",
+            "GIT_CONFIG_PARAMETERS",
+        ] {
+            command.env_remove(key);
+        }
         command
             .env("LC_ALL", "C")
             .args(["--no-lazy-fetch", "--no-replace-objects", "-C"])
@@ -122,8 +142,15 @@ impl Git {
             ])
             .output()
             .map_err(GitError::io)?;
-        if out.status.code() == Some(1) && out.stderr.is_empty() {
-            return Ok(None);
+        if out.status.code() == Some(1) {
+            // Even --quiet reports a wrong type. Keep additional diagnostics
+            // (including object corruption) as hard failures.
+            let message = record_content(&out.stderr);
+            if message.is_empty() || ["blob", "tree"].iter().any(|kind| {
+                message == format!("error: {expr}: expected commit type, but the object dereferences to {kind} type").as_bytes()
+            }) {
+                return Ok(None);
+            }
         }
         if !out.status.success() || !out.stderr.is_empty() {
             return Err(GitError::failed(&out));
@@ -200,7 +227,7 @@ impl Git {
     }
 
     pub(super) fn walk(&self, commit: &str, path: &str) -> Result<Entry, GitError> {
-        if path.contains('\0') || path.split('/').any(|part| matches!(part, "" | "." | "..")) {
+        if !trail_model::valid_git_path(path) {
             return Err(GitError::new(
                 "invalid_path",
                 "Expected a root-relative Git path",

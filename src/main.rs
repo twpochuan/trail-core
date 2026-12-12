@@ -55,6 +55,14 @@ fn run(args: Options, output: &mut impl Write) -> Result<(), Failure> {
             .map_err(|error| Failure::new(error.code, error.message))?,
         Command::Help => writeln!(output, "{}", input::USAGE)?,
         Command::Init(journal) => {
+            if args.store == std::path::Path::new(input::DEFAULT_STORE) {
+                std::fs::create_dir_all(&args.store)?;
+                match std::fs::File::create_new(args.store.join(".gitignore")) {
+                    Ok(mut file) => writeln!(file, "*")?,
+                    Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
+                    Err(err) => return Err(err.into()),
+                }
+            }
             Store::init_with_journal(&args.store, journal)?;
             writeln!(output, "{}", serde_json::json!({"code":"ok"}))?;
         }

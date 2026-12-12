@@ -33,6 +33,8 @@ trail --store ./second ref get refs/work/restore
 
 Read current heads using `event get ORIGIN ULID`. Add `--rev ID` for an immutable read. Use `event incoming ORIGIN ULID --rev ID` for incoming edges and `alias lookup FILE` for an exact string-annotation match on any head. Ref CAS and alias lookup accept the JSON requests in the [wire contract](docs/m1-contract.md). A stored request receipt can be replayed after clearing or reclaiming the ref.
 
+By default, `trail init` creates `.trail/store/.gitignore` with a single `*` rule before opening the database. Only `.trail/repo-id` is meant to travel with the checkout. Existing ignore files are preserved. Check your own rules for custom store directories. If a database is already tracked, ignoring it will not untrack it or remove it from Git history.
+
 New local stores use SQLite WAL. Use `init --journal delete` to select rollback journaling. In WAL mode an open snapshot can postpone checkpoint progress and allow the WAL file to grow. The store API can back up a consistent snapshot to a fresh destination and rebuild its derived indexes from immutable history. A backup includes the local authority, ref generations and receipts.
 
 ## Hand off a decision about a Git file
@@ -55,7 +57,7 @@ trail brief check --path docs/spec.md
 trail brief open anchor.json
 ```
 
-The coordinate report lists the object's current heads, exact review targets and authors, directly cited evidence, and unresolved direct citations. A path report finds the heads that still rely on a matching pin. Each evidence row includes `target` and `at`. Pass those two fields together as `anchor.json` to read the original bytes. A file change concerns the entire blob, including changes outside the cited lines. The event packet and immutable Git objects also suffice to [reconstruct the handoff independently](docs/independent-reader.md).
+The coordinate report lists the object's current heads, exact review targets and authors, directly cited evidence, and unresolved direct citations. A path report finds the heads that still rely on a matching pin. Use exact repository-relative names. Absolute paths, empty components, `.` and `..` return `invalid_path`. Each evidence row includes `target` and `at`. Pass those two fields together as `anchor.json` to read the original bytes. A file change concerns the entire blob, including changes outside the cited lines. The event packet and immutable Git objects also suffice to [reconstruct the handoff independently](docs/independent-reader.md).
 
 Read the [observed contract handoff and candidate format decision](docs/git-handoff.md) for an example using this repository's own Git history.
 

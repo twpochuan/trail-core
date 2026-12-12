@@ -2,6 +2,8 @@ use std::ffi::{OsStr, OsString};
 use std::io::{self, Read};
 use std::path::PathBuf;
 
+pub(crate) const DEFAULT_STORE: &str = ".trail/store";
+
 pub(crate) const USAGE: &str = "\
 trail [--store DIR] [--json] COMMAND
 
@@ -176,7 +178,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options,
         _ => return Err("unrecognized command or arguments; run trail --help"),
     };
     Ok(Options {
-        store: store.unwrap_or_else(|| PathBuf::from(".trail/store")),
+        store: store.unwrap_or_else(|| PathBuf::from(DEFAULT_STORE)),
         command,
         git,
     })

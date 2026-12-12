@@ -22,13 +22,15 @@ pub fn validate_anchors(value: &Value) -> Result<(), WireError> {
     Ok(())
 }
 
+/// Git paths are exact, root-relative names. Never normalize user input.
+pub fn valid_git_path(path: &str) -> bool {
+    !path.contains('\0') && !path.split('/').any(|part| matches!(part, "" | "." | ".."))
+}
+
 fn validate_git(target: &Value, at: &Map<String, Value>) -> Result<(), WireError> {
     let target = exact_fields(target, &["scheme", "repo", "path"])?;
     let path = string_field(target, "path")?;
-    if !is_uuid(string_field(target, "repo")?)
-        || path.contains('\0')
-        || path.split('/').any(|part| matches!(part, "" | "." | ".."))
-    {
+    if !is_uuid(string_field(target, "repo")?) || !valid_git_path(path) {
         return Err(InvalidEvent);
     }
     let oid_len = match string_field(at, "object_format")? {

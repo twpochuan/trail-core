@@ -24,7 +24,7 @@ def result(argv, data=None, code=None):
 def run(binary, git, root, fmt):
     checkout = root / fmt
     checkout.mkdir()
-    store = root / (fmt + "-store")
+    store = checkout / ".trail/store"
 
     def g(*words, data=None):
         return result([git, "-C", checkout, "-c", "user.name=Git Witness",
@@ -36,8 +36,15 @@ def run(binary, git, root, fmt):
                       json.dumps(body).encode() if body is not None else None, code)
 
     g("init", "-q", "--object-format=" + fmt)
-    trail("init")
-    trail("repo", "init", ID)
+    other_repo = root / (fmt + "-hook")
+    result([git, "init", "-q", other_repo])
+    hook = dict(os.environ, GIT_DIR=str(other_repo / ".git"), GIT_WORK_TREE=str(other_repo))
+    subprocess.run([binary, "--git", git, "--repo", checkout, "repo", "init", ID],
+                   env=hook, check=True, capture_output=True)
+    assert not (other_repo / ".trail/repo-id").exists()
+    subprocess.run([binary, "init"], cwd=checkout, check=True, capture_output=True)
+    assert (store / "trail.sqlite3").is_file()
+    assert g("ls-files", "--others", "--exclude-standard", "-z") == b".trail/repo-id\0"
     trail("repo", "init", ID)
     trail("repo", "init", OTHER, code="repo_id_mismatch")
     declaration = checkout / ".trail/repo-id"
@@ -73,6 +80,8 @@ def run(binary, git, root, fmt):
     if os.name == "posix":
         trail("brief", "open", "-", body=anchor, exe="/usr/bin/false", code="git_unsupported")
         trail("brief", "check", "--path", b"docs/bad-\xff", code="unsupported_path_encoding")
+    for path in ("./" + PATH, "docs//file", "/absolute", "../outside"):
+        trail("brief", "check", "--path", path, code="invalid_path")
     result([binary, "--store", store, "--git", git, "--repo", root, "brief", "open", "-"],
            json.dumps(anchor).encode(), "git_error")
     trail("event", "export", exe=root / "no-such-git")
@@ -101,6 +110,7 @@ def run(binary, git, root, fmt):
     selected = g("rev-parse", "HEAD").decode().strip()
     assert check(selected, "file_changed")["comparison_commit"] == selected
     check("--not-a-revision", "commit_unavailable")
+    assert check(blob, "commit_unavailable")["comparison_commit"] is None
     assert trail("--binding", original, "brief", "open", "-", body=anchor) == b"old passage\r\nlast line"
 
     # Build dedicated tree entries using plumbing. No symlink or submodule checkout is needed.
