@@ -24,7 +24,14 @@ pub(crate) fn ingest(
 /// The return value counts novel events actually committed to this authority.
 pub(crate) fn import_packet(connection: &mut Connection, raw: &[u8]) -> Result<usize, StoreError> {
     let events = decode_packet(raw)?;
-    let order = packet_order(&events)?;
+    admit_batch(connection, &events)
+}
+
+pub(crate) fn admit_batch(
+    connection: &mut Connection,
+    events: &[Event],
+) -> Result<usize, StoreError> {
+    let order = packet_order(events)?;
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(StoreError::sqlite)?;

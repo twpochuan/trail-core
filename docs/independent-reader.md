@@ -16,9 +16,19 @@ The event packet fixes the visible history. The comparison commit fixes the Git 
 
 `trail event export` includes the entire store's event history. Use a store whose full history is permitted for the recipient. Export first, then import that packet into a fresh store and run the production checks there without other writers. Give the independent reader the same packet. Exporting a live store after reading it can include intervening writes.
 
-Record the resolved binding and comparison commits explicitly. The CLI defaults both selectors to `HEAD` and this reader defaults the binding to the comparison commit. When a decision has newer revisions, `brief check --coordinate` reports current heads. Use `event incoming ORIGIN ULID --rev ID` to find reviews of the exact earlier decision.
+Record the resolved binding and comparison commits explicitly. The CLI defaults both selectors to `HEAD` and this reader defaults the binding to the comparison commit. Retain the commits, trees and pinned blobs in an authorized archive or repository with a retention policy. The packet records the pins while Git supplies the file bytes. Check that the recipient can reopen the passages before retiring the source.
 
-The packet omits local refs, receipts and application policy. If the question concerns which revision a team adopted, retain that decision and its policy inputs separately. To restore the store's own authority, use a [complete backup](../README.md#keep-local-history-safe). The [M2.5 plan](m2-5-hardening-plan.md) describes additional checks for these different uses.
+Keep the packet, coordinate, repository ID, commit IDs and observed output together. The [recorded handoff](git-handoff.md) shows an example. A capture covers only that observation. For historical reads between captures, a deployment would need a known starting state and an authority-local log of atomic admissions, ref changes and policy changes. Mark any period with missing entries as unknown. Revision hashes, ULID timestamps and ref generations cannot recover arrival order.
+
+## Keep adoption separate
+
+When a decision has newer revisions, `brief check --coordinate` reports current heads. A new head can drop a citation and carry a self-attributed endorsement. For the adopted decision, read the local ref and retrieve its exact target with `event get ORIGIN ULID --rev ID`. Use `event incoming ORIGIN ULID --rev ID` for reviews of that revision. Replay the packet retained at adoption to recover the evidence then visible.
+
+For a decision audit, retain the adopting authority, visibility scope, authorized exact coordinates, policy version and inputs, ref request and accepted receipt alongside that capture. Coordinate these records with the application writer so they describe the same decision. An event export omits refs, receipts and policy. Use a [complete backup](../README.md#keep-local-history-safe) for authority recovery.
+
+Before admitting external submissions, authenticate the submitter separately from the event's actor field. Check permission to revise each object and validate the packet in isolation. Restrict access to the authoritative store and its ref writer. The application must authorize each adoption independently. The CLI assumes a trusted caller with filesystem access.
+
+Before handling restricted material, identify every permitted revision and recipient, including access to Git history. Separate stores and credentials by scope. Apply the same restrictions to backups, reports, logs and exports. A private store can cite a public coordinate while the public store stays unchanged. Exporting the private store would reveal the link. Keep originals subject to deletion in controlled storage outside immutable history.
 
 ## Replay and compare
 
@@ -41,3 +51,9 @@ python3 tests/handoff_compare.py --observed observed.json --reconstructed recons
 ```
 
 The comparison accepts different orderings of the result rows. It checks all fields, duplicate row counts, historical passage bytes and the original ordering inside each event body.
+
+## Reproduce the checks
+
+Run the [handoff command](git-handoff.md#replay) with full Git history. The [test](../tests/real_handoff.py) captures two views of the recorded decision at identical Git commits. Only one receiver initially sees the review. Once both exports agree, the independent reader reconstructs the distinct earlier reports and the same historical passage bytes.
+
+The test then adds synthetic submissions. Two receivers explicitly adopt different revisions of the same decision under the same local ref name. A sender removes the citation, endorses its own revision and updates its own ref. Both receivers see the new head after import. Each retains its own adopted coordinate, citation and replayable receipt. A synthetic private review leaves the public export byte-for-byte unchanged. These checks exercise separate stores on one machine. The [X5 disclosure case](cross-application.md#seven-cross-application-conformance-cases) still requires two configured trust domains.

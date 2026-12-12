@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn generation_limit_preserves_receipt_and_refusal_precedence() {
         let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(crate::SCHEMA).unwrap();
+        db.execute_batch(crate::schema::SCHEMA).unwrap();
         db.execute_batch(SCHEMA).unwrap();
         let make = |key, id, generation, target: Value| {
             json!({"op":"cas","ref_key":key,

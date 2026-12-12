@@ -59,6 +59,8 @@ jobs:
         run: |
           "$PYTHON" tests/wire_fixtures.py --bin "$TRAIL_BIN"
           "$PYTHON" tests/store_exchange.py --bin "$TRAIL_BIN" --group all
+          "$PYTHON" tests/exchange_histories.py --bin "$TRAIL_BIN" --git git
+          "$PYTHON" tests/recovery.py --bin "$TRAIL_BIN"
           "$PYTHON" tests/git_cases.py --git git --bin "$TRAIL_BIN"
           "$PYTHON" tests/brief_cases.py --git git --bin "$TRAIL_BIN" --group all
           "$PYTHON" tests/real_handoff.py --git git --bin "$TRAIL_BIN" --repo .
@@ -80,7 +82,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: twpochuan/cratelens@v0.1.1
+      - uses: twpochuan/cratelens@v0.1.2
         with:
           config: cratelens.toml
           strict-waivers: 'true'

@@ -103,6 +103,18 @@ fn run(args: Options, output: &mut impl Write) -> Result<(), Failure> {
             Store::init_with_journal(&args.store, journal)?;
             writeln!(output, "{}", serde_json::json!({"code":"ok"}))?;
         }
+        Command::Check => writeln!(output, "{}", Store::open(&args.store)?.check()?)?,
+        Command::Backup(dir) | Command::Restore(dir) => {
+            if is_default_store(&dir)? {
+                protect_default_store(&dir)?;
+            }
+            let report = Store::copy_verified(&args.store, &dir)?;
+            writeln!(output, "{report}")?;
+        }
+        Command::Rebuild => {
+            Store::open(&args.store)?.rebuild_indexes()?;
+            writeln!(output, "{}", serde_json::json!({"code":"ok"}))?;
+        }
         Command::Ingest(file) => {
             let raw = input::read_input(&file)?;
             let result = Store::open(&args.store)?.ingest(&raw)?;

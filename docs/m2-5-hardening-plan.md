@@ -2,7 +2,7 @@
 
 [Roadmap](../ROADMAP.md) · [M1 contract](m1-contract.md) · [M2 implementation](m2-implementation-plan.md) · [Cross-application cases](cross-application.md#when-to-use-each-case)
 
-M2.5 is planned work. It protects the behavior already used by the first Git handoff. Downstream clients can develop alongside it. Start with P0 because loss of identity, evidence or local authority can be irreversible. P1 measures reliability and tests possible extensions without committing consumers to a storage backend or transport.
+M2.5 protects the behavior already used by the first Git handoff. P0 now includes [reusable conformance cases](conformance.md), [retained observations and separate adoption](independent-reader.md) and [verified recovery](recovery.md). P1 measures reliability and tests possible extensions without committing consumers to a storage backend or transport.
 
 ## P0 - Compatibility and conformance
 
@@ -37,7 +37,7 @@ Use the [independent reader inputs](independent-reader.md) as the starting point
 
 ## P0 - Integrity and recovery
 
-The Rust store already supports consistent backups and index rebuilds. Extend the [recovery tests](../crates/trail-store/src/recovery.rs) into a documented operator workflow for checking integrity, creating and verifying a backup, restoring it in isolation and rebuilding derived indexes. Expose the operations to CLI users with machine-readable outcomes. Command names remain open.
+The [operator workflow](recovery.md) exposes `store check`, `store backup`, `store restore` and `store rebuild` with JSON outcomes. The [CLI scenarios](../tests/recovery.py) complement the [Rust recovery tests](../crates/trail-store/src/recovery.rs).
 
 - Verify canonical event bytes and IDs, ancestry, local ref targets and the consistency of derived lookups. Distinguish damaged authoritative records from a rebuildable index. Report the scope of any check that could not finish.
 - Restore a backup to a fresh location. Compare the authority ID, event set, heads, queries, ref generations and accepted receipts. Repeat with an active WAL reader, a rollback journal and a supported older schema. Refuse unsupported schemas without changing the store.

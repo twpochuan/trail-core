@@ -38,12 +38,14 @@ const SCHEMA: &str = "
 ";
 
 pub(crate) fn rebuild(tx: &Transaction<'_>) -> Result<(), StoreError> {
-    tx.execute_batch(SCHEMA).map_err(StoreError::sqlite)?;
     tx.execute_batch(
-        "DELETE FROM event_edges; DELETE FROM event_strings;
-        DELETE FROM event_anchors; DELETE FROM parents; UPDATE events SET is_creation=0;",
+        "DROP VIEW IF EXISTS object_heads; DROP TABLE IF EXISTS event_edges;
+        DROP TABLE IF EXISTS event_strings; DROP TABLE IF EXISTS event_anchors;
+        DROP TABLE IF EXISTS parents; DROP INDEX IF EXISTS one_creation;
+        DROP INDEX IF EXISTS by_object; UPDATE events SET is_creation=0;",
     )
     .map_err(StoreError::sqlite)?;
+    tx.execute_batch(SCHEMA).map_err(StoreError::sqlite)?;
     // The cursor advances on an immutable key. Processing one body at a time
     // bounds memory and requires no ordering between a revision and its parents.
     let mut scan = tx

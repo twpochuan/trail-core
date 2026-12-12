@@ -1,0 +1,95 @@
+"""Verify an isolated recovery point and distinguish a bad lookup from lost history."""
+import argparse
+import json
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
+
+from store_exchange import fixture, packet, response
+from wire_fixtures import Client, FIXTURES, ROOT, revision
+
+
+def exercise(binary, root, mode):
+    live = Client(binary, root / "live")
+    path = root / "live/trail.sqlite3"
+    backup = root / "backup"
+    restored = root / "restored"
+    claim = json.loads((FIXTURES / "cas/claim.json").read_bytes())
+    key = claim["ref_key"]
+    live.run("init", "--journal", mode)
+    source, decision, old, new = (fixture(n) for n in ("S1", "D1", "R1", "R2"))
+    response(live, "event", "import", "-", body=packet(source, decision, old))
+    with closing(sqlite3.connect(path)) as reader:
+        if mode == "wal":
+            reader.execute("BEGIN")
+            assert reader.execute("SELECT count(*) FROM events").fetchone() == (3,)
+        live.ingest(new)
+        receipt = response(live, "ref", "cas", "-", body=claim)
+        snapshot = response(live, "store", "check")
+        assert snapshot == {"code": "ok", "events": 4, "refs": 1, "receipts": 1,
+                            "store_id": reader.execute("SELECT store_id FROM authority").fetchone()[0]}
+        assert response(live, "store", "backup", backup) == snapshot
+        if mode == "wal":
+            assert reader.execute("SELECT count(*) FROM events").fetchone() == (3,)
+
+    # The original writer advances after the snapshot. Keep the copy isolated.
+    clear = {**claim, "expected_generation": 1, "request_id": "after", "target": None}
+    assert response(live, "ref", "cas", "-", body=clear)["generation"] == 2
+    saved = Client(binary, backup)
+    assert response(saved, "store", "restore", restored) == snapshot
+    saved.run("store", "restore", restored, error="backup_exists")
+    copy = Client(binary, restored)
+    assert response(copy, "ref", "get", key) == receipt
+    assert response(copy, "ref", "cas", "-", body=claim) == receipt
+    assert response(copy, "store", "check") == snapshot
+    assert live.run("event", "export") == copy.run("event", "export")
+    obj = new["object"]
+    args = ("event", "get", obj["origin_store_id"], obj["object_ulid"])
+    assert copy.run(*args) == live.run(*args)
+    lookup = {"op": "lookup_alias", "key": "brief/alias", "value": "notes"}
+    aliases = response(live, "alias", "lookup", "-", body=lookup)
+    with closing(sqlite3.connect(restored / "trail.sqlite3")) as db:
+        db.executescript("DELETE FROM event_strings; DROP VIEW object_heads;")
+    copy.run("store", "check", error="index_mismatch")
+    assert response(copy, "store", "rebuild") == {"code": "ok"}
+    assert response(copy, "alias", "lookup", "-", body=lookup) == aliases
+    assert response(copy, "store", "check") == snapshot
+
+    with closing(sqlite3.connect(restored / "trail.sqlite3")) as db:
+        if mode == "wal":
+            db.execute("UPDATE events SET canonical=? WHERE revision_id=?", (b"{}", revision(old)))
+        else:
+            db.execute("DELETE FROM ref_receipts")
+        db.commit()
+    for command in ("check", "rebuild"):
+        copy.run("store", command, error="damaged_history")
+    copy.run("store", "backup", root / "invalid", error="damaged_history")
+    assert not (root / "invalid/trail.sqlite3").exists()
+
+
+def legacy(binary, root):
+    path = root / "trail.sqlite3"
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript((ROOT / "fixtures/wp-01.sql").read_text())
+        authority, = db.execute("SELECT store_id FROM authority").fetchone()
+    client = Client(binary, root)
+    original = path.read_bytes()
+    assert response(client, "store", "restore", root / "new")["store_id"] == authority
+    assert path.read_bytes() == original
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA user_version=99")
+    original = path.read_bytes()
+    client.run("store", "restore", root / "future", error="unsupported_store_schema")
+    assert path.read_bytes() == original and not (root / "future/trail.sqlite3").exists()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bin", type=Path, required=True)
+    binary = parser.parse_args().bin.resolve(strict=True)
+    with TemporaryDirectory() as temp:
+        for journal in ("wal", "delete"):
+            exercise(binary, Path(temp) / journal, journal)
+        legacy(binary, Path(temp))
+    print("PASS verified snapshots, later receipts, repair and isolated legacy restore")

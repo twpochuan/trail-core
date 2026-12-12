@@ -21,6 +21,10 @@ impl StoreError {
         }
     }
 
+    pub(crate) fn context(self, scope: &str) -> Self {
+        Self::new(self.code, format!("{scope} check failed. {}", self.detail))
+    }
+
     pub(crate) fn io(error: io::Error) -> Self {
         let code = if error.kind() == io::ErrorKind::PermissionDenied {
             "store_permission_denied"

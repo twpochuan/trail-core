@@ -4,20 +4,19 @@ import hashlib
 import json
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from read_handoff import canonical, load_json
+
 FIXTURES = ROOT / "fixtures/event-2-draft"
 DOC_EVENT = re.compile(
     r"\*\*(S1|D1|R1|R2)\.[^\n]+?Revision ID `(sha256:[0-9a-f]{64})`\.\n\n"
     r"```json\n(.*?)\n```", re.DOTALL
 )
-
-
-def canonical(body):
-    # The fixture profile has ASCII keys, integer numbers and Unicode scalar values.
-    return json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
 
 
 def revision(body):
@@ -49,9 +48,7 @@ class Client:
         return coord["revision_id"]
 
 
-def check(binary, directory):
-    client = Client(binary, directory)
-    client.run("init")
+def check_reader():
     doc = (ROOT / "docs/m1-contract.md").read_text(encoding="utf-8")
     labels = json.loads((FIXTURES / "valid/ids.json").read_bytes())
     matches = DOC_EVENT.findall(doc)
@@ -59,14 +56,42 @@ def check(binary, directory):
     records = {}
     for name, digest, documented in matches:
         path = FIXTURES / "valid" / (name + ".json")
-        body = json.loads(path.read_bytes())
+        body = load_json(path)
         expected = path.with_suffix(".jcs").read_bytes()
-        assert body == json.loads(documented)
+        assert canonical(json.loads(documented)) == expected
         assert canonical(body) == expected and revision(body) == labels[name] == digest
+        records[name] = body
+
+    invalid = json.loads((FIXTURES / "invalid/expected.json").read_bytes())
+    for name, code in invalid.items():
+        path = FIXTURES / "invalid" / name
+        if code == "unsupported_event_format":
+            assert load_json(path)["format"] != records["S1"]["format"]
+            continue
+        # Encoding also rejects surrogate escapes accepted by Python's JSON decoder.
+        try:
+            canonical(load_json(path))
+        except ValueError:
+            continue
+        raise AssertionError(f"The reader accepted a malformed wire input: {name}")
+    print("Independent Draft 2 byte, digest and lexical checks passed.")
+    return records, labels, invalid
+
+
+def check(binary, directory, records, labels, invalid):
+    client = Client(binary, directory)
+    client.run("init")
+    for name, body in records.items():
+        path = FIXTURES / "valid" / (name + ".json")
+        digest = labels[name]
         assert json.loads(client.run("event", "ingest", path)) == {**body["object"], "revision_id": digest}
         assert client.ingest(body) == digest
-        assert client.read(body, digest) == expected + b"\n"
-        records[name] = body
+        assert client.read(body, digest) == path.with_suffix(".jcs").read_bytes() + b"\n"
+
+    before = client.run("event", "export")
+    for name, code in invalid.items():
+        client.run("event", "ingest", FIXTURES / "invalid" / name, error=code)
+    assert client.run("event", "export") == before
 
     source = records["S1"]
     # Same parent and permanent key, different Unicode scalar sequences.
@@ -83,9 +108,7 @@ def check(binary, directory):
     forward = {**child, "annotations": {"custom/data": [1, 2]}}
     backward = {**child, "annotations": {"custom/data": [2, 1]}}
     assert client.ingest(forward) != client.ingest(backward)
-    future = json.loads((FIXTURES / "invalid/unsupported-format.json").read_bytes())
     for invalid, code in [
-        (future, "unsupported_event_format"),
         ({**source, "object": {**source["object"], "object_ulid": "not-a-ulid"}}, "invalid_event"),
         ({**source, "kind": "invalid"}, "invalid_event"),
         ({**source, "annotations": {"no_namespace": 1}}, "invalid_event"),
@@ -97,13 +120,6 @@ def check(binary, directory):
         client.run("event", "ingest", "-", data=canonical(invalid), error=code)
         client.read(invalid, revision(invalid), error="revision_not_found")
 
-    table = json.loads((FIXTURES / "invalid/annotation-values.json").read_bytes())
-    template = canonical({**child, "annotations": {"test/value": "REPLACE"}})
-    for expression in table.values():
-        client.run("event", "ingest", "-", data=template.replace(b'"REPLACE"', expression.encode()),
-                   error="invalid_event")
-    client.run("event", "ingest", "-", data=template.replace(b"REPLACE", b"\xff"), error="invalid_event")
-
     case = json.loads((FIXTURES / "cas/claim.json").read_bytes())
     assert case["target"] == {**records["D1"]["object"], "revision_id": labels["D1"]}
     print("Draft 2 fixtures, recorded hashes, exact CLI readback and input errors passed.")
@@ -111,7 +127,9 @@ def check(binary, directory):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin", type=Path, required=True)
+    parser.add_argument("--bin", type=Path, help="Also exercise a compatible CLI")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="trail-wire-") as store:
-        check(args.bin.resolve(strict=True), store)
+    vectors = check_reader()
+    if args.bin:
+        with tempfile.TemporaryDirectory(prefix="trail-wire-") as store:
+            check(args.bin.resolve(strict=True), store, *vectors)
