@@ -1,52 +1,90 @@
+<div align="center">
+
 # trail-core
 
-trail-core helps people and AI agents trace a decision back to its evidence. When a source changes, they can start from that source and find decisions worth revisiting.
+**Infrastructure for records that agents can build on.**
+
+[![Event format Draft 2](https://img.shields.io/badge/event%20format-Draft%202-5366A3)](docs/m1-contract.md)
+[![Rust toolchain 1.97.1](https://img.shields.io/badge/rust-1.97.1-E43717?logo=rust&logoColor=white)](rust-toolchain.toml)
+[![License Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
+[Why trail-core](#why-trail-core-exists) · [How it works](#how-it-works) · [Recorded handoff](#a-handoff-you-can-replay) · [Quick start](#quick-start) · [Roadmap](ROADMAP.md)
+
+</div>
+
+---
 
 ## Why trail-core exists
 
-Your team puts a proposed restore procedure on hold because a reviewer spots a gap in the guide. It leaves out the step for recovering a key offline. Six months later, someone adds the missing instructions.
+**What would we keep if keeping a record were almost effortless?**
 
-Git shows you exactly what changed in the guide. The reason that edit matters might be buried in a closed pull request, a teammate's notes or an old agent session. **How would the next maintainer know to look for a proposal they never saw?**
+A week of investigation can leave behind a paragraph of conclusions. It takes time to document the alternatives we ruled out, the evidence that changed our minds and the questions we left open. Often we only discover which details mattered months later.
 
-## How the next maintainer finds it
+AI agents change the cost of keeping those details. An agent can record observations as it works, link a finding to the evidence it used and document a correction when new evidence arrives.
 
-The author uses `trail brief` to record the proposal and cite the original passage in `docs/restore.md`. The reviewer attaches the objection to that exact version of the proposal.
+> What did we rule out last time, and does the reason still hold?
 
-With those records and the Git history, the next maintainer can run `trail brief check --path docs/restore.md`. The report identifies the proposal, shows the objection and flags the changed file. The maintainer can reopen the original passage and judge whether the new instructions address the concern.
+We want to be able to ask that question six months later, in a new conversation with a different agent. Given access to the records and their sources, the agent should be able to check the original evidence and explain what changed.
 
-If someone revises the proposal, each review stays with the version the reviewer actually read. That keeps an old objection in context and prevents an earlier endorsement from carrying over to an unreviewed change.
+## How it works
 
-[Walk through the restore example](docs/m1-contract.md#five-step-paper-walkthrough) or [replay a handoff using this repository's Git history](docs/git-handoff.md#replay).
+We're building trail-core as local-first infrastructure for our own applications. In those applications, people ask questions and agents do most of the recording, retrieval and correction. Each application decides what to capture, which sources to trust and how to explain the results.
 
-## Build a tool with trail-core
+Each record has a stable identity and a history of immutable revisions. **Correcting a source leaves earlier citations intact.** A report that cited the original version still points to it. If two agents independently revise the same record, both versions remain available for inspection.
 
-Embed the Rust libraries or use the `trail` CLI and its JSON protocol. Each source, decision and review has a stable identity and immutable revisions. Tools can exchange [Draft 2 events](docs/git-handoff.md#wire-decision) in atomic packets and reconstruct the same links in a separate SQLite store. Each application decides which revisions to adopt and can publish its choice through a local named reference using compare-and-swap.
+Applications can use the Rust libraries or the `trail` CLI and its JSON protocol. They can exchange [event packets](docs/git-handoff.md#wire-decision) and reconstruct the same links in a separate SQLite store.
 
-## Store and retrieve an event
+We use [concrete workflows](docs/cross-application.md#when-to-use-each-case) to decide which capabilities belong in the core and which should stay in each application.
 
-Build with `cargo build --locked`. From the repository root, the following commands initialize a store, write the example source and read it back by exact coordinate. Ingest also accepts `-` for standard input. The returned coordinate contains the revision ID computed over the canonical event body.
+We don't yet know the full range of things that can be built on it. That's part of what we're trying to find out.
+
+## A handoff you can replay
+
+The first client, `trail brief`, connects decisions and reviews to evidence in Git. We used it to record a decision about trail-core itself. When the rules for annotation keys became more precise, could we keep the existing revision IDs?
+
+One agent recorded the decision and cited the original contract. A second agent recomputed four published IDs and found that all four examples already met the tighter rules. Its review spelled out the limits of that finding.
+
+> This supports retaining those IDs. Other historical inputs would need separate evidence.
+
+Using a fresh store, a receiving agent imported the [three records](fixtures/git-handoff/events.json), found the review of that exact decision and reopened the original passage in Git. An [independent Python reader](docs/independent-reader.md) recovered the same decision, review and passage from the packet and Git history.
+
+[Replay the recorded handoff](docs/git-handoff.md#replay) or [walk through a restore plan and its review](docs/m1-contract.md#five-step-paper-walkthrough).
+
+## Quick start
+
+In the restore example, a reviewer clarifies that the missing step concerns **offline** key recovery. Can we still read the original objection? From the repository root, load the source, decision and both versions of the review into a temporary store.
 
 ```sh
-target/debug/trail --store ./demo-store init
-target/debug/trail --store ./demo-store event ingest fixtures/event-2-draft/valid/S1.json
-target/debug/trail --store ./demo-store event get 11111111-1111-4111-8111-111111111111 01ARZ3NDEKTSV4RRFFQ69G5FAV --rev sha256:ed4c2e2fb7119c137e9405a5931e99be5be60ffdfeaaf2b44d2e7e684054e58a
+cargo build --locked
+demo=$(mktemp -d)
+target/debug/trail --store "$demo/first" init
+for event in S1 D1 R1 R2; do
+  target/debug/trail --store "$demo/first" event ingest "fixtures/event-2-draft/valid/$event.json"
+done
+
+origin=22222222-2222-4222-8222-222222222222
+review=01ARZ3NDEKTSV4RRFFQ69G5FAV
+target/debug/trail --store "$demo/first" event get "$origin" "$review"
+target/debug/trail --store "$demo/first" event get "$origin" "$review" \
+  --rev sha256:99e1e94959436253d9181a2d376d0ca855a921ef0d37923fa816ebc03a3d5f36
 ```
 
-The ingest command takes one complete event body. A revision uses the same permanent key and lists its parents. An exact read returns the canonical JSON body. The local decoder accepts up to 64 nested containers and reports `resource_limit` on deeper input.
+The first read lists only the current revision, [R2](fixtures/event-2-draft/valid/R2.json). The exact read returns the canonical JSON for [R1](fixtures/event-2-draft/valid/R1.json), including the original wording, “The procedure omits the key-recovery step.” Both revisions point to the same decision.
+
+`event ingest` takes one complete event body from a file or `-` for standard input. It returns a coordinate with the revision ID computed over the canonical event body. A revision uses the same permanent key and lists its parents. The local decoder accepts up to 64 nested containers and reports `resource_limit` on deeper input.
 
 ## Exchange history and claim work
 
-Use `trail event export` to write a packet and `trail event import FILE` to admit it into another initialized store. The import accepts records in any order and publishes the whole packet in one transaction. Reimporting the same records inserts zero events. Local ref generations and accepted request receipts stay with the issuing store.
+Continue in the same shell to import the history into a second store. The import accepts records in any order and publishes the whole packet in one transaction. Reimporting the same records inserts zero events.
+
+Each application decides which revisions to adopt. Here the receiving application uses compare-and-swap to point a local named reference at the decision. Ref generations and accepted request receipts stay with the issuing store.
 
 ```sh
-trail --store ./first init
-trail --store ./first event ingest fixtures/event-2-draft/valid/S1.json
-trail --store ./first event ingest fixtures/event-2-draft/valid/D1.json
-trail --store ./first event export > history.json
-trail --store ./second init
-trail --store ./second event import history.json
-trail --store ./second ref cas fixtures/event-2-draft/cas/claim.json
-trail --store ./second ref get refs/work/restore
+target/debug/trail --store "$demo/first" event export > "$demo/history.json"
+target/debug/trail --store "$demo/second" init
+target/debug/trail --store "$demo/second" event import "$demo/history.json"
+target/debug/trail --store "$demo/second" ref cas fixtures/event-2-draft/cas/claim.json
+target/debug/trail --store "$demo/second" ref get refs/work/restore
 ```
 
 Read current heads using `event get ORIGIN ULID`. Add `--rev ID` for an immutable read. Use `event incoming ORIGIN ULID --rev ID` for incoming edges and `alias lookup FILE` for an exact string-annotation match on any head. Ref CAS and alias lookup accept the JSON requests in the [wire contract](docs/m1-contract.md). A stored request receipt can be replayed after clearing or reclaiming the ref.
@@ -69,7 +107,7 @@ Both `init` and ordinary reads check the database version and authority before c
 
 Choose Git with `git --no-lazy-fetch --version`. Set `TRAIL_GIT` or pass `--git EXE` when that executable is outside the default command path. In the Git checkout, run `trail repo init UUID` with a lowercase UUID, then commit the resulting `.trail/repo-id` to share its identity with clones. For existing history without a tracked declaration, its custodian can supply the same explicit `--repo-id UUID` to each client. Select the Git checkout with `--repo DIR`, the immutable comparison with `--at REV`, and the identity-declaring commit with `--binding REV`. Both selectors default to HEAD.
 
-Each producing command accepts a JSON file or standard input and prints a full coordinate. Supply a nonempty `actor`, a `text` string, and optionally `actor_type` (defaults to `human`) or a readable `alias`. To revise one object, pass its exact `parent` coordinate and the full replacement request.
+Each producing command accepts a JSON file or standard input and prints a full coordinate. Supply a nonempty `actor`, a `text` string and optionally a readable `alias`. For an agent author, set `"actor_type": "agent"`. The default is `human`. To revise one object, pass its exact `parent` coordinate and the full replacement request.
 
 | Command | Additional request fields |
 |---|---|
