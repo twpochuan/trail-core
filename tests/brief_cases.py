@@ -92,6 +92,7 @@ def history(case):
     decision = case.create("decide", "alex", "Use the original procedure", cites=[evidence])
     retired = case.create("review", "blair", "Original objection", stance="contradicts", to=decision)
     (case.repo / GUIDE).write_bytes(b"New first line.\nThis procedure changed.\n")
+    (case.repo / "docs/copy.txt").write_bytes(ORIGINAL)
     case.last = case.commit("Revise the cited procedure")
 
     # The source head now anchors a different file. An older immutable edition
@@ -106,7 +107,7 @@ def history(case):
     old = case.create("review", "blair", "Challenge the old procedure", stance="contradicts", to=left)
     current = case.create("review", "blair", "Challenge still applies", stance="contradicts", to=left,
                           parent=old)
-    return dict(decision=decision, evidence=evidence, left=left, right=right, missing=missing,
+    return dict(decision=decision, evidence=evidence, replacement=replacement, left=left, right=right, missing=missing,
                 confirms=confirms, current=current, old=old, retired=retired, anchor=anchor)
 
 
@@ -157,6 +158,31 @@ def verify_brief(case, h):
     assert case.inspect(h["decision"], store=mirror) == report
     assert case.path(GUIDE, store=mirror) == reverse
     assert case.body(h["evidence"], store=mirror) == case.body(h["evidence"])
+    copy = case.create("source", "alex", "Same bytes elsewhere", path="docs/copy.txt")
+    # Even the same path and blob need a recognized scheme to enter the Git lookup.
+    other = {"target": {**anchor["target"], "scheme": "example"}, "at": anchor["at"]}
+    opaque = {**case.body(h["evidence"]), "parents": [h["evidence"]["revision_id"]],
+              "annotations": {"core/anchors": [other]}}
+    opaque_head = case.command("event", "ingest", "-", body=opaque)
+    packet = case.command("event", "export")
+    for store, target in [(case.store, h["left"]), (mirror, h["right"])]:
+        request = {"op": "cas", "ref_key": "refs/choice", "caller": "editor",
+                   "request_id": "choose", "expected_generation": 0, "target": target}
+        case.cli("ref", "cas", "-", body=request, store=store)
+        case.cli("event", "import", "-", body=packet, store=store)
+        case.cli("store", "rebuild", store=store)
+        assert case.command("ref", "get", "refs/choice", store=store)["target"] == target
+        assert case.inspect(h["decision"], store=store) == report
+        assert case.body(opaque_head, store=store) == opaque
+        # Coordinate reports include both source heads. Only the sibling has a Git pin.
+        source_view = case.inspect(opaque_head, store=store)
+        sibling, = source_view["evidence"]
+        same_items(source_view["heads"], [opaque_head, h["replacement"]])
+        assert sibling["reporting_head"] == h["replacement"]
+        assert sibling["target"]["path"] == OTHER
+        row, = case.path("docs/copy.txt", store=store)["evidence"]
+        assert row["evidence"] == copy and row["at"]["blob"] == original_blob
+        assert case.path(GUIDE, store=store) == reverse
     # One tree entry must still be compared separately to old and current pins.
     latest = case.create("source", "alex", "Current procedure", path=GUIDE)
     rows = case.path(GUIDE)["evidence"]

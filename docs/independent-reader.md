@@ -20,6 +20,24 @@ Record the resolved binding and comparison commits explicitly. The CLI defaults 
 
 Keep the packet, coordinate, repository ID, commit IDs and observed output together. The [recorded handoff](git-handoff.md) shows an example. A capture covers only that observation. For historical reads between captures, a deployment would need a known starting state and an authority-local log of atomic admissions, ref changes and policy changes. Mark any period with missing entries as unknown. Revision hashes, ULID timestamps and ref generations cannot recover arrival order.
 
+## Save and verify one observation
+
+The optional [replay script](../tests/replay_handoff.py) accepts an explicitly approved directory like [the sample](../fixtures/git-handoff). Retain `events.json` (the entire authorized packet), `decision.json` (the exact coordinate) and `observation.json` with `repo_id`, `binding_commit` and `comparison_commit` (both full commit IDs). Set an optional `git_source` description to tell recipients where to obtain authorized Git objects. The default assumes a separately retained local repository. The script reads the repository supplied by the operator and never fetches or copies Git history.
+
+From a full checkout with a built CLI, choose a new output file in a private directory. The observation contains review text and historical passage bytes. Check the exit status of each command.
+
+```sh
+PRIVATE=$(mktemp -d)
+python3 -B tests/replay_handoff.py --bin target/debug/trail --git git --repo . \
+  --record fixtures/git-handoff --save "$PRIVATE/observed.json"
+python3 -B tests/replay_handoff.py --bin target/debug/trail --git git --repo . \
+  --record fixtures/git-handoff --verify "$PRIVATE/observed.json"
+```
+
+Each run imports the frozen packet into a fresh temporary store, reads the exact decision, checks current heads and opens every reported pin. The independent reader reconstructs the same observation from the supplied packet and Git objects. Missing commits, unavailable pinned bytes and disagreements fail the command. Unresolved event citations remain visible in the report. Verification also compares the packet's exact byte digest, Git inputs and all observed fields with the saved result. Keep that result in trusted storage. A digest alone cannot authenticate a record replaced alongside its inputs.
+
+This script needs no original database. The saved file is a local comparison aid, with no guarantee of long-term format compatibility. Retain the input files and Git objects separately. A match only establishes agreement for this observation.
+
 ## Keep adoption separate
 
 Suppose D1 cites S1 and a reviewer verifies D1. D2 then replaces D1 and drops the citation. The application sees D2, deliberately adopts D1 and immediately captures the packet. Two questions about this same capture have different answers.
@@ -59,6 +77,13 @@ The comparison accepts different orderings of the result rows. It checks all fie
 
 ## Reproduce the checks
 
-Run the [handoff command](git-handoff.md#replay) with full Git history. The [test](../tests/real_handoff.py) captures two views of the recorded decision at identical Git commits. Only one receiver initially sees the review. Once both exports agree, the independent reader reconstructs the distinct earlier reports and the same historical passage bytes.
+Run the [handoff command](git-handoff.md#replay) with full Git history. The [test](../tests/real_handoff.py) saves two views at identical Git commits. Only one receiver initially sees the review. Once both exports agree, the test takes the original stores offline and verifies the earlier reports independently. A third observation has D2 as the current head. A separate application record retains the D1 approval, policy inputs, authority, request, receipt and ref. A fresh import has no adoption ref. It can still recover the exact D1 evidence. Withheld Git history and a removed review in the saved result both cause verification to fail.
 
-The test then adds synthetic submissions. Two receivers explicitly adopt different revisions of the same decision under the same local ref name. A sender removes the citation, endorses its own revision and updates its own ref. Both receivers see the new head after import. Each retains its own adopted coordinate, citation and replayable receipt. A synthetic private review leaves the public export byte-for-byte unchanged. These checks exercise separate stores on one machine. The [X5 disclosure case](cross-application.md#seven-cross-application-conformance-cases) still requires two configured trust domains.
+The following [cross-application cases](cross-application.md#seven-cross-application-conformance-cases) exercise local stores on one machine. Full conformance still needs independent applications and configured trust domains.
+
+| Case | Local observation |
+|---|---|
+| X1, X6 | [Brief cases](../tests/brief_cases.py) mirror and rebuild a fork. Same-named refs keep different targets. An unfamiliar anchor survives without entering Git results. Equal blobs at different paths stay separate. Two pins of one path yield different freshness results. |
+| X2 | The same cases resolve historical bytes and direct incoming edges after a correction. A review of an earlier head stays there. Unrelated and indirect citations stay out of the result. |
+| X4 | [The handoff test](../tests/real_handoff.py) sends a self-endorsed revision that drops a citation. Two receivers see it but retain different adopted coordinates, pins and receipts across retries, reopening and rebuilding. |
+| X5 | Two private objections target different public revisions. The public export, adoption ref, incoming query and brief stay unchanged. Logs, traffic and deletion across domains are outside this exercise. |

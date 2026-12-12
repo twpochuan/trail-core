@@ -4,6 +4,17 @@ import json
 from pathlib import Path
 
 
+def load_observation(path):
+    # Observation metadata can include nanosecond times outside the wire integer range.
+    def unique_fields(pairs):
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError("Duplicate JSON member in observation")
+        return fields
+
+    return json.loads(path.read_bytes(), object_pairs_hook=unique_fields)
+
+
 def normalized(observation):
     if set(observation) != {"decision", "report", "passages"}:
         raise AssertionError("Expected a decision, report and passages")
@@ -28,8 +39,8 @@ def assert_same(observed, reconstructed):
     observed, reconstructed = normalized(observed), normalized(reconstructed)
     for field in observed:
         if observed[field] != reconstructed[field]:
-            raise AssertionError(f"Handoff differs at {field}:\nclient: {observed[field]}"
-                                 f"\nreader: {reconstructed[field]}")
+            # A failed comparison may reach logs outside the approved handoff.
+            raise AssertionError(f"Handoff differs at {field}")
 
 
 if __name__ == "__main__":
@@ -37,5 +48,5 @@ if __name__ == "__main__":
     parser.add_argument("--observed", type=Path, required=True)
     parser.add_argument("--reconstructed", type=Path, required=True)
     args = parser.parse_args()
-    assert_same(json.loads(args.observed.read_bytes()), json.loads(args.reconstructed.read_bytes()))
+    assert_same(load_observation(args.observed), load_observation(args.reconstructed))
     print("PASS independent handoff comparison")
