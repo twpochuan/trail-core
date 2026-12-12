@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 from git_environment import isolate_git
-from handoff_compare import assert_same
+from handoff_compare import assert_same, load_observation
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,7 +26,7 @@ def observe(args, work):
     packet, shared = work / "events.json", work / "decision.json"
     packet.write_bytes((args.record / packet.name).read_bytes())
     shared.write_bytes((args.record / shared.name).read_bytes())
-    record = json.loads((args.record / "observation.json").read_bytes())
+    record = load_observation(args.record / "observation.json")
     inputs = {k: record[k] for k in ("repo_id", "binding_commit", "comparison_commit")}
     inputs["git_source"] = record.get("git_source", "Separately retained local Git repository")
     inputs["packet_sha256"] = hashlib.sha256(packet.read_bytes()).hexdigest()
@@ -80,7 +80,7 @@ if __name__ == "__main__":
                 json.dump(result, output, indent=2)
                 output.write("\n")
         else:
-            saved = json.loads(args.verify.read_bytes())
+            saved = load_observation(args.verify)
             if saved["inputs"] != result["inputs"]:
                 raise ValueError("Handoff packet or Git inputs changed")
             assert_same(saved["observed"], result["observed"])

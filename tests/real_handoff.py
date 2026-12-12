@@ -267,6 +267,14 @@ def replay(args, work):
                             capture_output=True)
     assert failed.returncode and not failed.stdout
     assert failed.stderr.strip() == b"Cannot replay handoff: Handoff differs at reviews"
+    # A last-key-wins parser would hide the conflicting empty review list.
+    saved = (reviewed / "observed.json").read_bytes()
+    duplicate = saved.replace(b'"reviews":', b'"reviews": [], "reviews":', 1)
+    (reviewed / "duplicate.json").write_bytes(duplicate)
+    failed = subprocess.run(replay_command(reviewed, "--verify", filename="duplicate.json"),
+                            capture_output=True)
+    assert failed.returncode and not failed.stdout
+    assert failed.stderr.strip() == b"Cannot replay handoff: Duplicate JSON member in observation"
     print("PASS offline handoff replay, review visibility, older adoption and missing Git history")
 
 
