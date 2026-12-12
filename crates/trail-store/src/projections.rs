@@ -95,23 +95,18 @@ pub(crate) fn rebuild(tx: &Transaction<'_>) -> Result<(), StoreError> {
 }
 
 pub(crate) fn index_event(tx: &Transaction<'_>, event: &Event) -> Result<(), StoreError> {
-    let body: Value = serde_json::from_slice(&event.canonical)
-        .map_err(|e| StoreError::new("store_database", e.to_string()))?;
-    let invalid = || StoreError::new("store_database", "Invalid admitted event shape");
-    let edges = body["edges"].as_array().ok_or_else(invalid)?;
-    let annotations = body["annotations"].as_object().ok_or_else(invalid)?;
+    let annotations = &event.annotations;
     let id = &event.revision_id;
     let mut edge = tx
         .prepare_cached("INSERT INTO event_edges VALUES (?1,?2,?3,?4,?5)")
         .map_err(StoreError::sqlite)?;
-    for e in edges {
-        let to = &e["to"];
+    for e in &event.edges {
         edge.execute(params![
             id,
-            e["verb"].as_str(),
-            to["origin_store_id"].as_str(),
-            to["object_ulid"].as_str(),
-            to["revision_id"].as_str()
+            e.verb,
+            e.to.origin_store_id,
+            e.to.object_ulid,
+            e.to.revision_id
         ])
         .map_err(StoreError::sqlite)?;
     }

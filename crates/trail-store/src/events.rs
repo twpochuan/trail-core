@@ -3,40 +3,27 @@ use crate::projections;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use trail_model::{decode_event, decode_packet, Event, WireError, PACKET_FORMAT};
-
-/// Permanent object key and immutable revision ID of an admitted event.
-#[derive(Debug, PartialEq, Eq)]
-pub struct StoredRevision {
-    pub origin_store_id: String,
-    pub object_ulid: String,
-    pub revision_id: String,
-}
+use trail_model::{decode_packet, parse_json, Event, PACKET_FORMAT};
 
 pub(crate) fn ingest(
     connection: &mut Connection,
-    raw: &[u8],
-) -> Result<StoredRevision, StoreError> {
-    let event = decode_event(raw).map_err(wire_error)?;
+    event: Event,
+) -> Result<trail_model::Coordinate, StoreError> {
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(StoreError::sqlite)?;
     admit_one(&tx, &event)?;
     tx.commit().map_err(StoreError::sqlite)?;
-    Ok(StoredRevision {
+    Ok(trail_model::Coordinate {
         origin_store_id: event.origin_store_id,
         object_ulid: event.object_ulid,
         revision_id: event.revision_id,
     })
 }
 
-fn wire_error(error: WireError) -> StoreError {
-    StoreError::new(error.code(), error.to_string())
-}
-
 /// The return value counts novel events actually committed to this authority.
 pub(crate) fn import_packet(connection: &mut Connection, raw: &[u8]) -> Result<usize, StoreError> {
-    let events = decode_packet(raw).map_err(wire_error)?;
+    let events = decode_packet(raw)?;
     let order = packet_order(&events)?;
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -59,8 +46,8 @@ pub(crate) fn export_packet(connection: &Connection) -> Result<Value, StoreError
     while let Some(row) = rows.next().map_err(StoreError::sqlite)? {
         let id: String = row.get(0).map_err(StoreError::sqlite)?;
         let bytes: Vec<u8> = row.get(1).map_err(StoreError::sqlite)?;
-        let body: Value = serde_json::from_slice(&bytes)
-            .map_err(|err| StoreError::new("store_database", err.to_string()))?;
+        let body: Value =
+            parse_json(&bytes).map_err(|err| StoreError::new("store_database", err.to_string()))?;
         records.push(json!({"revision_id": id, "body": body}));
     }
     Ok(json!({"format": PACKET_FORMAT, "events": records}))
@@ -288,6 +275,8 @@ mod tests {
             revision_id: id.to_owned(),
             parents: parents.iter().map(|p| (*p).to_owned()).collect(),
             canonical: bytes.to_vec(),
+            edges: Vec::new(),
+            annotations: Default::default(),
         }
     }
 

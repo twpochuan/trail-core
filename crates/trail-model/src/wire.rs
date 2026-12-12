@@ -51,6 +51,43 @@ pub(super) fn parse_packet_json(input: &[u8]) -> Result<Value, WireError> {
     })
 }
 
+fn valid_key(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|b| b.is_ascii_graphic())
+}
+
+/// Apply the wire profile to programmatically constructed JSON before hashing.
+/// Untrusted bytes must go through the lexical parser to catch duplicates and spelling.
+pub(super) fn prepare(value: &mut Value, depth: usize) -> Result<(), WireError> {
+    match value {
+        Value::Array(_) | Value::Object(_) if depth >= MAX_CONTAINERS => {
+            return Err(WireError::ResourceLimit)
+        }
+        Value::Object(fields) => {
+            for (name, child) in fields.iter_mut() {
+                if !valid_key(name) {
+                    return Err(WireError::InvalidEvent);
+                }
+                prepare(child, depth + 1)?;
+            }
+            fields.sort_keys();
+        }
+        Value::Array(items) => {
+            for child in items {
+                prepare(child, depth + 1)?;
+            }
+        }
+        Value::Number(number) => {
+            let n = number
+                .as_i64()
+                .filter(|n| (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(n))
+                .ok_or(WireError::InvalidEvent)?;
+            *number = n.into();
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 fn parse_bounded(input: &[u8], max_depth: usize) -> Result<Value, WireError> {
     let mut parser = Parser {
         rest: input,
@@ -166,10 +203,7 @@ impl Parser<'_> {
                     return Err(WireError::InvalidEvent);
                 }
                 let name = self.scalar::<String>()?;
-                if name.is_empty()
-                    || !name.bytes().all(|b| b.is_ascii_graphic())
-                    || fields.contains_key(&name)
-                {
+                if !valid_key(&name) || fields.contains_key(&name) {
                     return Err(WireError::InvalidEvent);
                 }
                 self.whitespace();

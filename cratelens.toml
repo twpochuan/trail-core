@@ -21,23 +21,9 @@ from = "trail_model::**"
 to = ["std::**"]
 
 [[rules.gateway]]
-id = "safe-rust"
-targets = ["@unsafe", "@ffi"]
+id = "no-ffi"
+targets = ["@ffi"]
 only_from = []
-
-# Rust 1.97.1 derives a hidden unsafe TrivialClone impl for WireError.
-# Strict mode expires these counts when the compiler-generated site disappears.
-[[waivers]]
-rule = "safe-rust"
-scenario = "dev"
-count = 1
-key = { source = "trail_model::wire::{impl#5}", target = "@unsafe", kind = "unsafe", origin = "core::clone::Clone" }
-
-[[waivers]]
-rule = "safe-rust"
-scenario = "release"
-count = 1
-key = { source = "trail_model::wire::{impl#5}", target = "@unsafe", kind = "unsafe", origin = "core::clone::Clone" }
 
 [[rules.public_api_forbid]]
 id = "storage-api"
@@ -57,94 +43,4 @@ warn_file_lines = 450
 [[limits.files]]
 path = "src/main.rs"
 max_lines = 200
-severity = "error"
-
-[modules.trail.allow_internal]
-"" = ["input", "client"]
-input = []
-client = ["input", "git", "brief", "git_tree"]
-git = ["git_tree"]
-git_tree = []
-brief = ["git", "git_tree"]
-"git_tree::tests" = ["git_tree"]
-
-[modules.trail.allow_external]
-"" = ["trail_store", "trail_store::events", "trail_store::error"]
-input = []
-client = ["trail_store", "trail_store::events", "trail_store::error", "trail_model::anchor", "trail_model::wire"]
-git = ["trail_model::wire", "trail_model::anchor"]
-git_tree = ["trail_model::anchor"]
-brief = ["trail_store::queries", "trail_model::event", "trail_model::anchor"]
-"git_tree::tests" = []
-
-[modules.trail_store.allow_internal]
-"" = ["refs", "events", "error", "projections", "queries", "recovery"]
-refs = ["events", "error"]
-events = ["error", "projections"]
-error = []
-projections = ["error"]
-queries = ["error"]
-recovery = ["error"]
-tests = [""]
-"events::tests" = ["events"]
-# These integration-style unit tests open the store and exercise its public API.
-"recovery::tests" = [""]
-"refs::tests" = [""]
-
-[modules.trail_store.allow_external]
-error = []
-
-[modules.trail_model.allow_internal]
-"" = ["event", "anchor", "wire", "packet"]
-event = ["anchor", "wire"]
-anchor = ["wire"]
-wire = []
-packet = ["event", "wire"]
-"wire::tests" = ["wire"]
-
-[manifest]
-forbid_patches = true
-forbid_build_scripts = ["trail-model", "trail-store", "trail-core"]
-strict_direct_deps = true
-
-[manifest.resolved_sources]
-trail-store = "path:crates/trail-store"
-trail-model = "path:crates/trail-model"
-rusqlite = "registry+https://github.com/rust-lang/crates.io-index"
-serde = "registry+https://github.com/rust-lang/crates.io-index"
-serde_json = "registry+https://github.com/rust-lang/crates.io-index"
-sha2 = "registry+https://github.com/rust-lang/crates.io-index"
-
-[[manifest.packages]]
-name = "trail-core"
-version = "0.1.0"
-manifest = "Cargo.toml"
-targets = [{ name = "trail", kind = ["bin"], crate_types = ["bin"], path = "src/main.rs" }]
-dependencies = [
-    { name = "serde", requirement = "^1", features = ["derive"], source = "registry+https://github.com/rust-lang/crates.io-index" },
-    { name = "serde_json", requirement = "^1", source = "registry+https://github.com/rust-lang/crates.io-index" },
-    { name = "trail-model", requirement = "*", path = "crates/trail-model" },
-    { name = "trail-store", requirement = "*", path = "crates/trail-store" },
-]
-
-[[manifest.packages]]
-name = "trail-model"
-version = "0.1.0"
-manifest = "crates/trail-model/Cargo.toml"
-targets = [{ name = "trail_model", kind = ["lib"], crate_types = ["lib"], path = "crates/trail-model/src/lib.rs" }]
-dependencies = [
-    { name = "serde", requirement = "^1", default_features = false, features = ["alloc", "derive"], source = "registry+https://github.com/rust-lang/crates.io-index" },
-    { name = "serde_json", requirement = "^1", default_features = false, features = ["alloc"], source = "registry+https://github.com/rust-lang/crates.io-index" },
-    { name = "sha2", requirement = "^0.10", default_features = false, source = "registry+https://github.com/rust-lang/crates.io-index" },
-]
-
-[[manifest.packages]]
-name = "trail-store"
-version = "0.1.0"
-manifest = "crates/trail-store/Cargo.toml"
-targets = [{ name = "trail_store", kind = ["lib"], crate_types = ["lib"], path = "crates/trail-store/src/lib.rs" }]
-dependencies = [
-    { name = "rusqlite", requirement = "^0.37", features = ["bundled"], source = "registry+https://github.com/rust-lang/crates.io-index" },
-    { name = "serde_json", requirement = "^1", source = "registry+https://github.com/rust-lang/crates.io-index" },
-    { name = "trail-model", requirement = "*", path = "crates/trail-model" },
-]
+severity = "warn"

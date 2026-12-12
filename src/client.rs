@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use std::ffi::OsStr;
 use std::io::{self, Write};
 use std::path::Path;
+use trail_model::{parse_json, Coordinate, GitAnchor, WireError};
 use trail_store::{Store, StoreError};
 
 pub(crate) struct ClientError {
@@ -58,7 +59,13 @@ fn bind(options: &GitOptions) -> Result<GitReader, GitError> {
 }
 
 fn read(file: &OsStr) -> Result<Value, ClientError> {
-    Ok(Store::decode_request(&read_input(file)?)?)
+    parse_json(&read_input(file)?).map_err(|err| match err {
+        WireError::ResourceLimit => ClientError {
+            code: err.code(),
+            message: err.to_string(),
+        },
+        _ => invalid(err.to_string()),
+    })
 }
 
 fn decode<T: DeserializeOwned>(value: Value) -> Result<T, ClientError> {
@@ -85,15 +92,16 @@ struct Review {
     to: Value,
 }
 
-fn coords(c: &Value) -> Result<(&str, &str, &str), ClientError> {
-    if !Store::is_coordinate(c) {
-        return Err(invalid("Expected a full revision coordinate"));
+fn existing(store: &Store, value: &Value) -> Result<Coordinate, ClientError> {
+    let key =
+        Coordinate::try_from(value).map_err(|_| invalid("Expected a full revision coordinate"))?;
+    if !store.contains(&key)? {
+        return Err(ClientError {
+            code: "revision_not_found",
+            message: "No revision exists at this coordinate".into(),
+        });
     }
-    Ok((
-        c["origin_store_id"].as_str().unwrap(),
-        c["object_ulid"].as_str().unwrap(),
-        c["revision_id"].as_str().unwrap(),
-    ))
+    Ok(key)
 }
 
 fn required(payload: &mut serde_json::Map<String, Value>, key: &str) -> Result<Value, ClientError> {
@@ -123,11 +131,10 @@ fn publish(
     let (object, parents) = match payload.remove("parent") {
         None => (store.new_object_key()?, json!([])),
         Some(parent) => {
-            let (origin, object, rev) = coords(&parent)?;
-            store.get(origin, object, rev)?;
+            let key = existing(store, &parent)?;
             (
-                json!({"origin_store_id":origin,"object_ulid":object}),
-                json!([rev]),
+                json!({"origin_store_id":key.origin_store_id,"object_ulid":key.object_ulid}),
+                json!([key.revision_id]),
             )
         }
     };
@@ -159,10 +166,7 @@ fn publish(
     let body = json!({"format":"trail-core/event/2-draft","object":object,
         "origin":{"type":actor_type,"actor_id":actor},"text":text,"kind":kind,"parents":parents,
         "annotations":annotations,"edges":edges});
-    let saved = store.ingest(body.to_string().as_bytes())?;
-    Ok(
-        json!({"origin_store_id":saved.origin_store_id,"object_ulid":saved.object_ulid,"revision_id":saved.revision_id}),
-    )
+    Ok(json!(store.ingest_value(body)?))
 }
 
 pub(crate) fn run(
@@ -184,8 +188,7 @@ pub(crate) fn run(
                     message: "Expected a git-path anchor".into(),
                 });
             }
-            let anchor =
-                trail_model::GitAnchor::try_from(&anchor).map_err(|e| invalid(e.to_string()))?;
+            let anchor = GitAnchor::try_from(&anchor).map_err(|e| invalid(e.to_string()))?;
             out.write_all(&bind(options)?.open(&anchor)?)?;
             return Ok(());
         }
@@ -202,10 +205,11 @@ pub(crate) fn run(
             let git = bind(options)?;
             let (facts, path) = match command {
                 Brief::Check(file) => {
-                    let c = read(&file)?;
-                    let (origin, object, rev) = coords(&c)?;
-                    store.get(origin, object, rev)?;
-                    (store.brief_for_object(origin, object)?, None)
+                    let key = existing(&store, &read(&file)?)?;
+                    (
+                        store.brief_for_object(&key.origin_store_id, &key.object_ulid)?,
+                        None,
+                    )
                 }
                 Brief::Path(raw) => {
                     let path = raw.into_string().map_err(|_| ClientError {

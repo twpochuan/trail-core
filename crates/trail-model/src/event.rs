@@ -27,6 +27,12 @@ impl TryFrom<&Value> for Coordinate {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct Edge {
+    pub verb: String,
+    pub to: Coordinate,
+}
+
 /// Validated snapshot and the identity computed from its canonical bytes.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Event {
@@ -36,20 +42,28 @@ pub struct Event {
     pub parents: Vec<String>,
     pub kind: String,
     pub canonical: Vec<u8>,
+    pub edges: Vec<Edge>,
+    pub annotations: Map<String, Value>,
 }
 
 /// Decode a complete M1 Draft 2 event body and compute its SHA-256 revision ID.
 pub fn decode_event(input: &[u8]) -> Result<Event, WireError> {
-    decode_value(&parse_json(input)?)
+    decode_value(parse_json(input)?)
 }
 
-pub(super) fn decode_value(value: &Value) -> Result<Event, WireError> {
+/// Construct an event from native values. Use decode_event for wire bytes.
+pub fn build_event(mut value: Value) -> Result<Event, WireError> {
+    crate::wire::prepare(&mut value, 0)?;
+    decode_value(value)
+}
+
+pub(super) fn decode_value(mut value: Value) -> Result<Event, WireError> {
     let fields = value.as_object().ok_or(InvalidEvent)?;
     if string_field(fields, "format")? != "trail-core/event/2-draft" {
         return Err(WireError::UnsupportedEventFormat);
     }
     let fields = exact_fields(
-        value,
+        &value,
         &[
             "format",
             "object",
@@ -75,10 +89,10 @@ pub(super) fn decode_value(value: &Value) -> Result<Event, WireError> {
     }
     string_field(fields, "text")?;
     let parents = parent_ids(&fields["parents"])?;
-    validate_edges(&fields["edges"])?;
+    let edges = decode_edges(&fields["edges"])?;
     validate_annotations(&fields["annotations"])?;
 
-    let canonical = serde_json::to_vec(value).map_err(|_| InvalidEvent)?;
+    let canonical = serde_json::to_vec(&value).map_err(|_| InvalidEvent)?;
     Ok(Event {
         origin_store_id: store_id.into(),
         object_ulid: ulid.into(),
@@ -86,6 +100,11 @@ pub(super) fn decode_value(value: &Value) -> Result<Event, WireError> {
         parents,
         kind: kind.into(),
         canonical,
+        edges,
+        annotations: match value["annotations"].take() {
+            Value::Object(map) => map,
+            _ => return Err(InvalidEvent),
+        },
     })
 }
 
@@ -152,7 +171,8 @@ pub fn valid_coordinate(value: &Value) -> bool {
     coordinate(value).is_ok()
 }
 
-fn validate_edges(value: &Value) -> Result<(), WireError> {
+fn decode_edges(value: &Value) -> Result<Vec<Edge>, WireError> {
+    let mut edges = Vec::new();
     let mut seen = BTreeSet::new();
     for edge in value.as_array().ok_or(InvalidEvent)? {
         let fields = exact_fields(edge, &["verb", "to"])?;
@@ -164,8 +184,16 @@ fn validate_edges(value: &Value) -> Result<(), WireError> {
         if !seen.insert((verb, store_id, ulid, revision)) {
             return Err(InvalidEvent);
         }
+        edges.push(Edge {
+            verb: verb.into(),
+            to: Coordinate {
+                origin_store_id: store_id.into(),
+                object_ulid: ulid.into(),
+                revision_id: revision.into(),
+            },
+        });
     }
-    Ok(())
+    Ok(edges)
 }
 
 fn validate_annotations(value: &Value) -> Result<(), WireError> {

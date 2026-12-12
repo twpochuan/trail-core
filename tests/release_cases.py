@@ -1,0 +1,74 @@
+"""Exercise stable version selection and GitHub publication without a network or tags."""
+import hashlib
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import github_release as github
+import release_version as versions
+
+
+SOURCE = "a" * 40
+OLDER = "b" * 40
+TAG = "v1.2.3"
+
+
+class ReleaseCases(unittest.TestCase):
+    def test_select_version(self):
+        stable = {"tag_name": TAG, "draft": False, "prerelease": False}
+        releases = [stable, dict(stable, tag_name="v2.0.0", prerelease=True)]
+        with patch.object(versions, "output") as output, patch.object(versions, "subprocess") as git:
+            output.side_effect = ['[package]\nversion = "0.1.0"', ""]
+            self.assertEqual(versions.release_version(SOURCE, "patch", []), "v0.1.0")
+            git.run.return_value.returncode = 0
+            for bump, tag in [("patch", "v1.2.4"), ("minor", "v1.3.0"), ("major", "v2.0.0")]:
+                output.side_effect = [OLDER, ""]
+                self.assertEqual(versions.release_version(SOURCE, bump, [stable]), tag)
+            output.side_effect = [SOURCE]
+            self.assertEqual(versions.release_version(SOURCE, "patch", releases), TAG)
+            output.side_effect = [OLDER, "v1.2.4", OLDER]
+            with self.assertRaisesRegex(ValueError, "existing tag"):
+                versions.release_version(SOURCE, "patch", releases)
+
+    def test_resume_draft_and_replay_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            sums = []
+            for name in github.ASSETS[:-1]:
+                (folder / name).write_bytes(name.encode())
+                sums.append(f"{hashlib.sha256(name.encode()).hexdigest()}  {name}\n")
+            (folder / "SHA256SUMS").write_bytes("".join(sums).encode())
+            assets = [{"name": name, "state": "uploaded",
+                       "digest": "sha256:" + hashlib.sha256((folder / name).read_bytes()).hexdigest()}
+                      for name in github.ASSETS]
+            draft = {"id": 1, "target_commitish": SOURCE, "draft": True, "prerelease": False,
+                     "body": f"Native trail binaries built from `{SOURCE}` by the native release workflow.",
+                     "assets": assets[:-1]}
+            published = dict(draft, draft=False, assets=assets, html_url="https://example.org/release")
+            with (patch("builtins.print"), patch.object(github, "subprocess") as gh,
+                  patch.object(github, "api") as api, patch.object(github, "tag_target", return_value=None) as target,
+                  patch.object(github, "existing_release", return_value=draft) as existing):
+                api.side_effect = [dict(draft, assets=assets), {}, published]
+                github.publish(TAG, SOURCE, folder)
+                gh.run.assert_called_once_with(
+                    ["gh", "release", "upload", TAG, folder / "SHA256SUMS", "--clobber"], check=True)
+                api.assert_any_call("git/refs", "--method", "POST", "-f", f"ref=refs/tags/{TAG}", "-f", f"sha={SOURCE}")
+                api.assert_called_with("releases/1", "--method", "PATCH", "-F", "draft=false")
+
+                gh.run.reset_mock()
+                api.reset_mock()
+                existing.return_value = published
+                target.return_value = SOURCE
+                github.publish(TAG, SOURCE, folder)
+                target.return_value = OLDER
+                with self.assertRaisesRegex(SystemExit, "different object"):
+                    github.publish(TAG, SOURCE, folder)
+                gh.run.assert_not_called()
+                api.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -47,6 +47,12 @@ impl StoreError {
     }
 }
 
+impl From<trail_model::WireError> for StoreError {
+    fn from(error: trail_model::WireError) -> Self {
+        Self::new(error.code(), error.to_string())
+    }
+}
+
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.detail)

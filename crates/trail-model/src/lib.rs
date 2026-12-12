@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 #![no_std]
 //! Pure validation and content addressing of Trail event bodies.
 
@@ -9,6 +10,6 @@ mod packet;
 mod wire;
 
 pub use anchor::{valid_git_path, validate_anchors, GitAnchor, GitPin, GitTarget};
-pub use event::{decode_event, valid_coordinate, Coordinate, Event};
+pub use event::{build_event, decode_event, valid_coordinate, Coordinate, Edge, Event};
 pub use packet::{decode_packet, PACKET_FORMAT};
 pub use wire::{is_uuid, parse_json, WireError};

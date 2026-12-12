@@ -2,7 +2,7 @@
 
 ## Hosted candidates and releases
 
-Open **Actions > Native candidates and releases > Run workflow**. Select `main` and enter the full SHA of a commit on `main` with a successful Foundation push run. Leave `publish` off for a candidate. Each native runner builds the locked source and packages the executable with [LICENSE](../LICENSE). Rust compilation remaps build paths. The receiving check extracts the archive to a fresh directory, moves it, then exercises the delivered binary against a fresh store.
+Open **Actions > Native candidates and releases > Run workflow**. Select `main` and enter the full SHA of a commit on `main` with a successful Foundation push run. The first supported four-platform commit is `ac696fc5fa935540c5b501ea285f0b9ea913f8c1`. Earlier packagers use a different command interface. Leave `publish` off for a candidate. Each native runner builds the locked source and packages the executable with [LICENSE](../LICENSE). Rust compilation remaps build paths. The receiving check extracts the archive to a fresh directory, moves it, then exercises the delivered binary against a fresh store.
 
 | Native runner | Target and archive |
 |---|---|
@@ -11,7 +11,7 @@ Open **Actions > Native candidates and releases > Run workflow**. Select `main` 
 | Ubuntu 24.04, ARM64 GNU | `trail-aarch64-unknown-linux-gnu.tar.gz` |
 | Windows Server 2022, x64 MSVC | `trail-x86_64-pc-windows-msvc.zip` |
 
-Download the combined `trail-candidate-<version>-<commit>` artifact. Its `SHA256SUMS` lists all four archives. Verify with `sha256sum --check SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. On Windows compare `Get-FileHash -Algorithm SHA256` with the entry for the selected archive. Each binary includes SQLite. Git handoffs also need a Git executable that accepts `--no-lazy-fetch`.
+Download the combined `trail-candidate-<version>-<commit>` artifact. Each `manifest-<target>.json` records the source tree, lockfile, build tools and binary digest for one platform. The manifests stay with the candidate. `SHA256SUMS` covers the four archives published with it. Verify with `sha256sum --check SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. On Windows compare `Get-FileHash -Algorithm SHA256` with the entry for the selected archive. Each binary includes SQLite. Git handoffs also need a Git executable that accepts `--no-lazy-fetch`.
 
 **Version selection.** The first stable version uses the root Cargo package version of the selected commit, currently `v0.1.0`. Subsequent versions start at the highest published stable release. Select `patch` (default), `minor` or `major`. From `v0.1.0` those choices yield `v0.1.1`, `v0.2.0` and `v1.0.0`. A candidate run previews the version calculated at dispatch time. Multiple candidates can preview the same version and their commit SHAs distinguish them. Package and wire-format declarations keep their own versioning.
 
