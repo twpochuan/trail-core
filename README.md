@@ -2,7 +2,7 @@
 
 trail-core is a Rust core for tools that exchange immutable revisions and publish decisions through named references. The Rust libraries provide an embeddable core. The `trail` CLI exposes its JSON protocol for scripts, agents and other applications. It stores immutable Draft 2 events in SQLite, exchanges them as atomic packets, and publishes local named refs with compare-and-swap.
 
-[Engineering roadmap](ROADMAP.md) | [M1 protocol contract (Draft 2)](docs/m1-contract.md) | [M2 implementation plan](docs/m2-implementation-plan.md) | [Cross-application contract](docs/cross-application.md) | [Lean model](proofs/TreeAdmission.lean) | [Architecture rules](cratelens.toml)
+[Engineering roadmap](ROADMAP.md) | [M1 protocol contract (Draft 2)](docs/m1-contract.md) | [M2 implementation plan](docs/m2-implementation-plan.md) | [M2.5 hardening plan](docs/m2-5-hardening-plan.md) | [Cross-application design](docs/cross-application.md) | [Lean model](proofs/TreeAdmission.lean) | [Architecture rules](cratelens.toml)
 
 ## Store and retrieve an event
 
@@ -32,6 +32,8 @@ trail --store ./second ref get refs/work/restore
 ```
 
 Read current heads using `event get ORIGIN ULID`. Add `--rev ID` for an immutable read. Use `event incoming ORIGIN ULID --rev ID` for incoming edges and `alias lookup FILE` for an exact string-annotation match on any head. Ref CAS and alias lookup accept the JSON requests in the [wire contract](docs/m1-contract.md). A stored request receipt can be replayed after clearing or reclaiming the ref.
+
+**Before sharing a packet**, check that the recipient may see the entire event history, including earlier drafts. Import can change the current heads of an existing object. The receiving application decides which revisions to adopt and how to authenticate the recorded authors.
 
 ### Keep local history safe
 
@@ -65,7 +67,9 @@ trail brief check --path docs/spec.md
 trail brief open anchor.json
 ```
 
-The coordinate report lists the object's current heads, exact review targets and authors, directly cited evidence, and unresolved direct citations. A path report finds the heads that still rely on a matching pin. Use exact repository-relative names. Absolute paths, empty components, `.` and `..` return `invalid_path`. Each evidence row includes `target` and `at`. Pass those two fields together as `anchor.json` to read the original bytes. A file change concerns the entire blob, including changes outside the cited lines. The event packet and immutable Git objects also suffice to [reconstruct the handoff independently](docs/independent-reader.md).
+The coordinate report lists the object's current heads, exact review targets and authors, directly cited evidence, and unresolved direct citations. A path report finds the heads that still rely on a matching pin. Use exact repository-relative names. Absolute paths, empty components, `.` and `..` return `invalid_path`. Each evidence row includes `target` and `at`. Pass those two fields together as `anchor.json` to read the original bytes. A file change concerns the entire blob, including changes outside the cited lines.
+
+**To reproduce a report**, preserve the event packet used for the reading and the required Git objects and commit IDs. `--at` selects the Git comparison. Later imports can change the reviews visible at that same commit. See [how to capture and replay a handoff](docs/independent-reader.md).
 
 A report reads each matching path once at the selected commit and compares the resulting tree entry with every historical pin. Rust callers receive `BriefFacts` from `Store::brief_for_path` and `Store::brief_for_object`. The snapshot holds heads, citations, unresolved coordinates, current reviews and anchors grouped by revision. Use `Store::get` for complete event bytes.
 
