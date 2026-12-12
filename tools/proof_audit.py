@@ -15,6 +15,7 @@ REQUIRED = {
     "Trail.replay_preserves_authority", "Trail.changed_intent_rejected",
     "Trail.clear_reclaim_and_replay", "Trail.compatible_union",
     "Trail.exchange_order_and_retry", "Trail.exact_pins_preserved",
+    "Trail.heads_form_antichain",
 }
 ALLOWED = {"propext", "Classical.choice", "Quot.sound"}
 
