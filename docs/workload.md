@@ -23,7 +23,7 @@ python3 -B tools/measure_workload.py --scale 10000 --reviews 10 --runs 4 > /tmp/
 python3 -B tools/measure_workload.py --scale 10000 --reviews 1000 --runs 4 > /tmp/trail-many.json
 ```
 
-Local observation with the release CLI at `74ea240` on macOS 15.6.1 arm64, Rust 1.97.1, Git 2.46.0 and Python 3.12.13. Each run starts with fresh stores. Discard the first run per command as a warmup. Times are medians of the next three runs. The path report includes two evidence rows in every case. RSS is the maximum for the path CLI process and excludes Git children. Store size sums file lengths after that query.
+Local observation with the release CLI at `74ea240` on macOS 15.6.1 arm64, Rust 1.97.1, Git 2.46.0 and Python 3.12.13. Each run starts with fresh stores. Discard the first run per command as a warmup. Times are medians of the next three runs. The path report includes two evidence rows in every case. RSS is the highest peak reported by `wait4` across the three measured path invocations. It can reflect a Git child that the CLI waited for. It does not sum concurrent memory use. Store size sums file lengths after that query.
 
 | Events | Reviews | Input bytes | Store KiB | Report bytes | Path ms | Path RSS MiB |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -57,7 +57,7 @@ We compared the release build at `0134274` with the same sources plus this query
 | 7,004 | 1,000 | Integrity check | 2,218.00 | 207.94 |
 | 7,004 | 1,000 | Duplicate import | 76.43 | 76.66 |
 
-To repeat, run the command above with `--scale` set to 100, 500 and 1000 and `--bin` pointing to each release build. For each scale the six exports were byte-identical. A separate reachability calculation on a 12-revision graph agreed with both binaries on all 286 pairs and triples, accepting 29 and rejecting 257. The [regression cases](../crates/trail-store/src/lib.rs) cover incomparable historical parents and a group containing an ancestor.
+To repeat, use the mixed workload command at the top of this page without `--reviews`, with `--scale` set to 100, 500 and 1000 and `--bin` pointing to each release build. For each scale the six exports were byte-identical. A separate reachability calculation on a 12-revision graph agreed with both binaries on all 286 pairs and triples, accepting 29 and rejecting 257. The [regression cases](../crates/trail-store/src/lib.rs) cover incomparable historical parents and a group containing an ancestor.
 
 These results apply to repeated forks and merges of one object. Duplicate import already skips admission of known events. Workloads with few merges or many historical parents can see much smaller gains.
 
