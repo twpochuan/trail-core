@@ -13,7 +13,27 @@ At scale N the initial packet contains 7N + 4 events. It includes N unrelated ob
 
 Finally two exporters and a writer start together on the original store. The writer imports N new objects. Each export must match the complete before or after snapshot. The JSON includes the overlap of the three measured command intervals. A positive overlap alone cannot establish how SQLite scheduled their transactions.
 
-## Local observation
+## Repeated merges
+
+The [merge check](../crates/trail-store/src/events.rs) can skip the recursive walk when every candidate parent is a head in the writer transaction. Any strict ancestor would already have a child. If even one parent has a child, the query walks the ancestry of **all** candidates and the same Rust antichain check decides whether to admit the merge. This relies on intact parent lookups. Historical parents remain valid when mutually incomparable.
+
+We compared the release build at `0134274` with the same sources plus this query change. Both builds include SQLite integrity checking. On macOS 15.6.1 arm64 with Rust 1.97.1, Git 2.46.0 and Python 3.12.13, we alternated the two builds across three trials per scale. Times are medians in milliseconds. Full replay includes export and import into a fresh peer.
+
+| Events | Merges | Operation | Before | After |
+|---:|---:|---|---:|---:|
+| 704 | 100 | Import | 46.49 | 35.34 |
+| 3,504 | 500 | Import | 747.89 | 171.25 |
+| 7,004 | 1,000 | Import | 2,349.68 | 355.62 |
+| 7,004 | 1,000 | Full replay | 2,592.74 | 422.56 |
+| 7,004 | 1,000 | Index rebuild | 2,399.77 | 417.03 |
+| 7,004 | 1,000 | Integrity check | 2,218.00 | 207.94 |
+| 7,004 | 1,000 | Duplicate import | 76.43 | 76.66 |
+
+To repeat, run the command above with `--scale` set to 100, 500 and 1000 and `--bin` pointing to each release build. For each scale the six exports were byte-identical. A separate reachability calculation on a 12-revision graph agreed with both binaries on all 286 pairs and triples, accepting 29 and rejecting 257. The [regression cases](../crates/trail-store/src/lib.rs) cover incomparable historical parents and a group containing an ancestor.
+
+These results apply to repeated forks and merges of one object. Duplicate import already skips admission of known events. Workloads with few merges or many historical parents can see much smaller gains.
+
+## Earlier local observation at `89b34ff`
 
 macOS 15.6.1 arm64, Rust 1.97.1 release profile, Git 2.46.0, Python 3.9.12. The initial 704 events used 363,435 input bytes. The concurrent update used 37,533 bytes. The measurements below give the median duration and highest reported peak RSS across three runs.
 

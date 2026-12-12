@@ -202,21 +202,25 @@ fn check_parents(tx: &Transaction<'_>, event: &Event) -> Result<(), StoreError> 
         }
     }
     if event.parents.len() > 1 {
-        let ancestors = strict_ancestors(tx, &event.parents)?;
+        let ancestors = ancestors_for_merge_check(tx, &event.parents)?;
         check_antichain(&event.parents, &ancestors)?;
     }
     Ok(())
 }
 
-fn strict_ancestors(
+fn ancestors_for_merge_check(
     tx: &Transaction<'_>,
     parents: &[String],
 ) -> Result<HashSet<String>, StoreError> {
+    // A strict ancestor must already have a child. If every candidate is
+    // a head, no pair can be related and no ancestry walk is necessary.
     // UNION visits each older revision once, even across a sequence of diamond merges.
     let mut query = tx
         .prepare(
-            "WITH RECURSIVE ancestors(id) AS (
-             SELECT parent_id FROM parents WHERE child_id IN (SELECT value FROM json_each(?1))
+            "WITH RECURSIVE candidates(id) AS (SELECT value FROM json_each(?1)),
+         ancestors(id) AS (
+             SELECT parent_id FROM parents WHERE child_id IN candidates
+                 AND EXISTS (SELECT 1 FROM parents WHERE parent_id IN candidates)
              UNION
              SELECT p.parent_id FROM parents p JOIN ancestors a ON p.child_id = a.id
          ) SELECT id FROM ancestors",
