@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 
-from store_exchange import fixture, packet, response
+from store_exchange import coordinate, fixture, packet, response
 from wire_fixtures import Client, FIXTURES, ROOT, revision
 
 
@@ -71,6 +71,16 @@ def exercise(binary, root, mode):
     assert response(copy, "store", "rebuild") == {"code": "ok"}
     assert response(copy, "alias", "lookup", "-", body=lookup) == aliases
     assert response(copy, "store", "check") == snapshot
+
+    # Two isolated writers with the same authority can each issue generation 2.
+    alternate = {**clear, "request_id": "alternate", "target": coordinate(new)}
+    moved = {"code": "ok", "generation": 2, "target": coordinate(new)}
+    assert response(copy, "ref", "cas", "-", body=alternate) == moved
+    assert response(copy, "ref", "get", key) == moved
+    assert response(live, "ref", "get", key) == {"code": "ok", "generation": 2, "target": None}
+    for writer in (live, copy):
+        assert response(writer, "store", "check") == {**snapshot, "receipts": 2}
+        assert response(writer, "ref", "cas", "-", body=claim) == receipt
 
     with closing(sqlite3.connect(restored / "trail.sqlite3")) as db:
         if mode == "wal":

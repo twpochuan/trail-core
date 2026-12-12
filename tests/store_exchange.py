@@ -157,9 +157,9 @@ def check_queries(binary, root):
     assert response(client, "alias", "lookup", "-", body=lookup) == {"objects": [source["object"]]}
 
 
-def race(client, requests):
+def race(client, requests, command=("ref", "cas")):
     # Both OS processes exist before either receives its request. Each owns its connection.
-    args = [*client.command, "ref", "cas", "-"]
+    args = [*client.command, *command, "-"]
     pipes = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     with subprocess.Popen(args, **pipes) as first, subprocess.Popen(args, **pipes) as second:
         with ThreadPoolExecutor(max_workers=2) as threads:
@@ -175,6 +175,38 @@ def race(client, requests):
                 assert not out
                 results.append(json.loads(err))
     return results
+
+
+def check_retry(binary, root):
+    client = init(binary, root / "retry")
+    source, decision, old, new = (fixture(n) for n in ("S1", "D1", "R1", "R2"))
+    assert race(client, [source] * 2, ("event", "ingest")) == [coordinate(source)] * 2
+    transfer = packet(new, source, decision, old)
+    replies = race(client, [transfer] * 2, ("event", "import"))
+    assert sorted(reply["inserted"] for reply in replies) == [0, 3]
+    assert response(client, "event", "import", "-", body=transfer) == {"inserted": 0}
+    expected = packet(*sorted((source, decision, old, new), key=revision))
+    assert response(client, "event", "export") == expected
+
+    claim = json.loads((FIXTURES / "cas/claim.json").read_bytes())
+    receipt = {"code": "ok", "generation": 1, "target": coordinate(decision)}
+    assert race(client, [claim] * 2) == [receipt] * 2
+    assert response(client, "store", "check")["receipts"] == 1
+    later = accept(client, {**claim, "request_id": "move", "expected_generation": 1,
+                            "target": coordinate(new)}, 2)
+    assert race(client, [claim] * 2) == [receipt] * 2
+    refuse(client, {**claim, "target": None}, "request_id_conflict")
+    assert response(client, "ref", "get", claim["ref_key"]) == later
+    assert response(client, "store", "check")["receipts"] == 2
+
+    # Parentless brief writes allocate fresh keys, even with identical text.
+    create = {"actor": "alex", "text": "Decide", "cites": [coordinate(source)]}
+    first, second = race(client, [create] * 2, ("brief", "decide"))
+    assert first["object_ulid"] != second["object_ulid"]
+    change = {**create, "parent": first, "text": "Revise"}
+    left, right = race(client, [change] * 2, ("brief", "decide"))
+    assert left == right and left["object_ulid"] == first["object_ulid"]
+    assert response(client, "store", "check")["events"] == 7
 
 
 def check_cas(binary, root):
@@ -229,7 +261,8 @@ def check_schema(binary, root):
 
 
 if __name__ == "__main__":
-    checks = {"packet": check_packet, "queries": check_queries, "cas": check_cas, "schema": check_schema}
+    checks = {"packet": check_packet, "queries": check_queries, "retry": check_retry,
+              "cas": check_cas, "schema": check_schema}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, required=True)
     parser.add_argument("--group", choices=["all", *checks], default="all")

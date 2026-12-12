@@ -10,8 +10,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 import time
 
-from store_exchange import fixture, packet, response
-from wire_fixtures import Client, FIXTURES, ROOT, canonical
+from store_exchange import coordinate, fixture, init, packet, response
+from wire_fixtures import Client, FIXTURES, ROOT, canonical, revision
 
 
 def interrupt(command, writing):
@@ -40,6 +40,78 @@ def during_write(client, path, *words):
         reader.execute("SELECT count(*) FROM events").fetchone()
         assert not journal.exists()
         interrupt([*client.command, *words], lambda: journal.exists() and journal.stat().st_size > 0)
+
+
+def interrupt_wal(client, path, words):
+    # Start with an empty WAL. Allow one complete frame and terminate this
+    # writer on the next write. All four operations touch multiple pages.
+    with closing(sqlite3.connect(path)) as reader:
+        assert reader.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+        assert reader.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0)
+        reader.execute("BEGIN")
+        reader.execute("SELECT count(*) FROM events").fetchone()
+        page, = reader.execute("PRAGMA page_size").fetchone()
+        limit = 32 + 24 + page  # WAL header, frame header, page data
+
+        def one_frame():
+            signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+        result = subprocess.run([*client.command, *words], capture_output=True, preexec_fn=one_frame)
+        assert result.returncode == -signal.SIGXFSZ and not result.stdout, result
+        wal = path.with_suffix(".sqlite3-wal").read_bytes()
+        # Frame header bytes 4..7 contain the database size only on commit.
+        assert len(wal) == limit and wal[36:40] == bytes(4), words
+
+
+def wal_retries(binary, root):
+    client = init(binary, root)
+    path = root / "trail.sqlite3"
+    source, decision, old, new = (fixture(n) for n in ("S1", "D1", "R1", "R2"))
+    batch = root / "packet.json"
+    batch.write_bytes(canonical(packet(source, new, decision, old)))
+    claim = json.loads((FIXTURES / "cas/claim.json").read_bytes())
+    receipt = {"code": "ok", "generation": 1, "target": coordinate(decision)}
+
+    def rows(reader):
+        return [reader.execute(f"SELECT * FROM {table} ORDER BY 1,2").fetchall()
+                for table in ("events", "object_heads", "refs", "ref_receipts")]
+
+    for words, events, reply in [
+        (("event", "ingest", FIXTURES / "valid/S1.json"), [source], coordinate(source)),
+        (("event", "import", batch), [source, decision, old, new], {"inserted": 0}),
+        (("ref", "cas", FIXTURES / "cas/claim.json"), [source, decision, old, new], receipt),
+    ]:
+        with closing(sqlite3.connect(path)) as reader:
+            before = rows(reader)
+        interrupt_wal(client, path, words)
+        with closing(sqlite3.connect(path)) as reader:
+            reader.execute("BEGIN")
+            assert rows(reader) == before
+            # A separate, successful command whose caller loses the reply.
+            subprocess.run([*client.command, *words], stdout=subprocess.DEVNULL, check=True)
+            assert rows(reader) == before
+        assert response(client, "event", "export") == packet(*sorted(events, key=revision))
+        published = words[0] == "ref"
+        current = receipt if published else {"code": "ok", "generation": 0, "target": None}
+        assert response(client, "ref", "get", claim["ref_key"]) == current
+        with closing(sqlite3.connect(path)) as reader:
+            after = rows(reader)
+            assert {row[0] for row in after[1]} == {revision(e) for e in events if e != old}
+            assert len(after[3]) == int(published)
+        assert response(client, *words) == reply
+        with closing(sqlite3.connect(path)) as reader:
+            assert rows(reader) == after
+        assert response(client, "store", "check")["events"] == len(events)
+
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("DROP VIEW object_heads")
+    interrupt_wal(client, path, ("store", "rebuild"))
+    client.run("store", "check", error="index_mismatch")
+    client.run("store", "rebuild")
+    with closing(sqlite3.connect(path)) as reader:
+        assert rows(reader) == after
+    assert response(client, "store", "check")["receipts"] == 1
 
 
 def limit_file_size():
@@ -86,6 +158,14 @@ def run(binary, root):
     assert response(client, "store", "check") == expected
     client.run("event", "ingest", big)
 
+    failed = root / "limited"
+    before = response(client, "store", "check")
+    result = subprocess.run([*client.command, "store", "backup", failed],
+                            capture_output=True, preexec_fn=limit_file_size)
+    assert result.returncode == 1 and not result.stdout and json.loads(result.stderr)["code"] == "store_io", result
+    assert not (failed / "trail.sqlite3").exists()
+    assert response(client, "store", "check") == before
+
     dest = root / "snapshot"
     # SQLite may write a nonempty -journal before writing the snapshot itself.
     def snapshot_started():
@@ -102,5 +182,6 @@ if __name__ == "__main__":
     parser.add_argument("--bin", required=True, type=Path)
     args = parser.parse_args()
     with TemporaryDirectory(prefix="trail-interrupt-") as folder:
+        wal_retries(args.bin.resolve(strict=True), Path(folder) / "wal")
         run(args.bin.resolve(strict=True), Path(folder))
-    print("PASS interrupted migration, admission, import, CAS, rebuild, snapshot and file limit")
+    print("PASS WAL and rollback interruptions, lost replies, rebuild and failed snapshots")
