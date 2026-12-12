@@ -249,6 +249,15 @@ def replay(args, work):
     run([*git_command, "init", "--bare", "-q", missing])
     failed = subprocess.run(replay_command(work / "reviewed", "--verify", missing), capture_output=True)
     assert failed.returncode and b"commit_unavailable" in failed.stderr, failed
+    # With a valid binding and no current pins, still require the comparison commit.
+    unbound = work / "older" / "observation.json"
+    inputs = json.loads(unbound.read_bytes())
+    inputs["comparison_commit"] = "0" * len(inputs["comparison_commit"])
+    unbound.write_text(json.dumps(inputs), encoding="utf-8")
+    failed = subprocess.run(replay_command(work / "older", "--save", filename="missing.json"),
+                            capture_output=True)
+    assert failed.returncode and b"commit_unavailable comparing" in failed.stderr, failed
+    assert not (work / "older" / "missing.json").exists()
     # Agreement between today's two readers cannot replace the saved observation.
     reviewed = work / "reviewed"
     altered = json.loads((reviewed / "observed.json").read_bytes())
@@ -256,7 +265,8 @@ def replay(args, work):
     (reviewed / "altered.json").write_text(json.dumps(altered), encoding="utf-8")
     failed = subprocess.run(replay_command(reviewed, "--verify", filename="altered.json"),
                             capture_output=True)
-    assert failed.returncode and b"Handoff differs at reviews" in failed.stderr, failed
+    assert failed.returncode and not failed.stdout
+    assert failed.stderr.strip() == b"Cannot replay handoff: Handoff differs at reviews"
     print("PASS offline handoff replay, review visibility, older adoption and missing Git history")
 
 

@@ -28,8 +28,8 @@ def assert_same(observed, reconstructed):
     observed, reconstructed = normalized(observed), normalized(reconstructed)
     for field in observed:
         if observed[field] != reconstructed[field]:
-            raise AssertionError(f"Handoff differs at {field}:\nclient: {observed[field]}"
-                                 f"\nreader: {reconstructed[field]}")
+            # A failed comparison may reach logs outside the approved handoff.
+            raise AssertionError(f"Handoff differs at {field}")
 
 
 if __name__ == "__main__":
