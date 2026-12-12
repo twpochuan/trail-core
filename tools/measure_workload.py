@@ -1,4 +1,4 @@
-"""Measure real CLI processes on a deterministic mixed history in temporary stores."""
+"""Measure the CLI on mixed histories or vary review counts at a fixed event count."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -14,6 +14,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
+from git_environment import isolate_git
 from store_exchange import canonical, coordinate, fixture, packet, revision
 
 
@@ -25,7 +26,7 @@ def source_digest():
     return hashlib.sha256(canonical(manifest)).hexdigest()
 
 
-def workload(n):
+def workload(n, reviews=None):
     original = json.loads((ROOT / "fixtures/git-handoff/events.json").read_bytes())
     source = next(e["body"] for e in original["events"] if e["body"]["kind"] == "brief/source")
     events = [source]
@@ -39,13 +40,25 @@ def workload(n):
         events.append(event)
         return event
 
+    cite = {"verb": "cites", "to": coordinate(source)}
+    if reviews is not None:
+        decision = add("Citation", edges=[cite])
+        verify = {"verb": "verifies", "to": coordinate(decision)}
+        # Keep review IDs stable as unrelated objects are added at the end.
+        for i in range(n):
+            if i < reviews:
+                add(f"Note {i:06d}", edges=[verify], kind="brief/review")
+            else:
+                add(f"Note {i:06d}")
+        delta = packet({**template, "edges": [], "text": "Arrived"})
+        return packet(*events), delta, source, None, None, None
+
     for i in range(n):
         add(f"Unrelated {i}")
     chain, fork = add("Start a chain"), add("Start a branch")
     for i in range(n):
         chain = add(f"Revision {i}", chain)
         fork = add(f"Merge {i}", add("Left", fork), add("Right", fork))
-    cite = {"verb": "cites", "to": coordinate(source)}
     decisions = [add(f"Citation {i}", edges=[cite]) for i in range(n)]
     verify = {"verb": "verifies", "to": coordinate(decisions[0])}
     for i in range(n):
@@ -80,6 +93,8 @@ def measure(command, sync=None):
 def trial(args, root, workload_data):
     full, delta, source, chain, fork, missing = workload_data
     n, count = args.scale, len(full["events"])
+    mixed = chain is not None
+    citations, reviews = (n, n) if mixed else (1, args.reviews)
     store, peer = root / "store", root / "peer"
     for directory in store, peer:
         subprocess.run([args.bin, "--store", directory, "init"], stdout=subprocess.DEVNULL, check=True)
@@ -107,21 +122,25 @@ def trial(args, root, workload_data):
     run("import", ["event", "import", source_packet], "inserted", count)
     run("resend", ["event", "import", source_packet], "inserted", 0)
     for name, body in (("chain", chain), ("merged", fork)):
+        if body is None:
+            continue
         key = body["object"]
         data = run(name, ["event", "get", key["origin_store_id"], key["object_ulid"]], None, 1)
         if json.loads(data) != [coordinate(body)]:
             raise ValueError(f"Unexpected {name} head")
     key = source["object"]
     run("incoming", ["event", "incoming", key["origin_store_id"], key["object_ulid"],
-                     "--rev", revision(source)], None, n)
-    data = run("path", [*brief, "--path", record["path"]], "evidence", n + 1)
+                     "--rev", revision(source)], None, citations)
+    data = run("path", [*brief, "--path", record["path"]], "evidence", citations + 1)
     report = json.loads(data)
-    if len(report["reviews"]) != n or any(row["result"]["status"] != "file_changed"
-                                           for row in report["evidence"]):
+    if len(report["reviews"]) != reviews or any(row["result"]["status"] != "file_changed"
+                                                 for row in report["evidence"]):
         raise ValueError("Unexpected Git path report")
-    coord = root / "coordinate"
-    coord.write_bytes(canonical(coordinate(missing)))
-    run("missing", [*brief, "--coordinate", coord], "unresolved", n)
+    stats["path"].update(reviews=len(report["reviews"]), stdout_sha256=hashlib.sha256(data).hexdigest())
+    if missing is not None:
+        coord = root / "coordinate"
+        coord.write_bytes(canonical(coordinate(missing)))
+        run("missing", [*brief, "--coordinate", coord], "unresolved", n)
     exported.write_bytes(run("export", ["event", "export"], "events", count))
     run("replay", ["event", "import", exported], "inserted", count, peer)
     if json.loads(run("rebuild", ["store", "rebuild"], None, 1, peer)) != {"code": "ok"}:
@@ -129,6 +148,12 @@ def trial(args, root, workload_data):
     run("check", ["store", "check"], "events", count, peer)
     if subprocess.check_output([args.bin, "--store", peer, "event", "export"]) != exported.read_bytes():
         raise ValueError("Replay and rebuild changed the history")
+
+    if not mixed:
+        run("update", ["event", "import", update], "inserted", 1)
+        run("update_resend", ["event", "import", update], "inserted", 0)
+        run("updated_check", ["store", "check"], "events", count + 1)
+        return {"operations": stats}
 
     commands = [["event", "export"], ["event", "export"], ["event", "import", update]]
     sync = Barrier(len(commands))
@@ -152,13 +177,23 @@ if __name__ == "__main__":
     parser.add_argument("--bin", type=Path, default=ROOT / "target/release/trail")
     parser.add_argument("--git", default=os.environ.get("TRAIL_GIT", "git"))
     parser.add_argument("--scale", type=int, default=100)
+    parser.add_argument("--reviews", type=int,
+                        help="Use one source, one decision and SCALE objects, of which this many are reviews")
     parser.add_argument("--runs", type=int, default=3)
     args = parser.parse_args()
     if args.scale < 1 or args.runs < 1 or sys.platform not in ("darwin", "linux"):
         parser.error("Use positive scale and runs on macOS or Linux")
     n = args.scale
-    inputs = workload(n)
+    if args.reviews is not None and not 0 <= args.reviews <= n:
+        parser.error("Use 0 <= reviews <= scale")
+    isolate_git(args.git)
+    inputs = workload(n, args.reviews)
+    if args.reviews is None:
+        shape = dict(unrelated=n, chain_steps=n, merges=n, citations=n, reviews=n, unresolved=n, update=n)
+    else:
+        shape = dict(unrelated=n - args.reviews, citations=1, reviews=args.reviews, update=1)
     initial = canonical(inputs[0])
+    update = canonical(inputs[1])
     runs = []
     for _ in range(args.runs):
         with tempfile.TemporaryDirectory(prefix="trail-measure-") as directory:
@@ -167,8 +202,8 @@ if __name__ == "__main__":
         "host": platform.platform(), "python": platform.python_version(),
         "git": subprocess.check_output([args.git, "--version"], text=True).strip(),
         "source_sha256": source_digest(), "binary_sha256": hashlib.sha256(args.bin.read_bytes()).hexdigest(),
-        "shape": dict(unrelated=n, chain_steps=n, merges=n, citations=n, reviews=n, unresolved=n, update=n),
+        "shape": shape,
         "events": len(inputs[0]["events"]), "input_bytes": len(initial),
-        "input_sha256": hashlib.sha256(initial).hexdigest(), "update_bytes": len(canonical(inputs[1])),
-        "runs": runs,
+        "input_sha256": hashlib.sha256(initial).hexdigest(), "update_bytes": len(update),
+        "update_sha256": hashlib.sha256(update).hexdigest(), "runs": runs,
     }, indent=2))

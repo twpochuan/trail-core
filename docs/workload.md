@@ -13,6 +13,34 @@ At scale N the initial packet contains 7N + 4 events. It includes N unrelated ob
 
 Finally two exporters and a writer start together on the original store. The writer imports N new objects. Each export must match the complete before or after snapshot. The JSON includes the overlap of the three measured command intervals. A positive overlap alone cannot establish how SQLite scheduled their transactions.
 
+## Separate history size, matching reviews and update size
+
+With `--reviews R`, scale N selects a different history. One source and one citing decision stay fixed. The next N objects include R reviews of the decision and N − R unrelated decisions. Matching reviews keep the same IDs and text when N grows. This mode replaces the concurrent operations with a single 415-byte packet and its retry on the original store. The two imports must insert one and zero events respectively. The final check must verify N + 3 events.
+
+```sh
+python3 -B tools/measure_workload.py --scale 100 --reviews 10 --runs 4 > /tmp/trail-small.json
+python3 -B tools/measure_workload.py --scale 10000 --reviews 10 --runs 4 > /tmp/trail-large.json
+python3 -B tools/measure_workload.py --scale 10000 --reviews 1000 --runs 4 > /tmp/trail-many.json
+```
+
+Local observation with the release CLI at `74ea240` on macOS 15.6.1 arm64, Rust 1.97.1, Git 2.46.0 and Python 3.12.13. Each run starts with fresh stores. Discard the first run per command as a warmup. Times are medians of the next three runs. The path report includes two evidence rows in every case. RSS is the maximum for the path CLI process and excludes Git children. Store size sums file lengths after that query.
+
+| Events | Reviews | Input bytes | Store KiB | Report bytes | Path ms | Path RSS MiB |
+|---:|---:|---:|---:|---:|---:|---:|
+| 102 | 10 | 41,052 | 144 | 8,857 | 67.29 | 4.41 |
+| 10,002 | 10 | 3,763,452 | 9,664 | 8,857 | 72.86 | 5.50 |
+| 10,002 | 1,000 | 3,973,332 | 10,384 | 691,957 | 88.03 | 10.98 |
+
+Adding 9,900 unrelated events produced byte-identical reports (compare `operations.path.stdout_sha256`). At fixed event count, replacing 990 unrelated objects with reviews grew the output about 78 times. This also added edges and changed input size. The measurement includes process startup and Git. Rows scanned, model token counts and comprehension remain unknown.
+
+| Events | Reviews | Full replay ms | Full resend ms | One new event ms | Retry one event ms |
+|---:|---:|---:|---:|---:|---:|
+| 102 | 10 | 13.78 | 5.25 | 4.87 | 4.31 |
+| 10,002 | 10 | 419.89 | 80.15 | 6.40 | 4.97 |
+| 10,002 | 1,000 | 467.41 | 84.84 | 6.82 | 5.85 |
+
+Full replay sums `export.ms` and `replay.ms` within each run before taking the median. Full resend processes the entire initial packet again on its original store. The last two columns measure `update` and `update_resend` with the same input hash across all three histories. The caller already knows the new event. These timings exclude discovering changes and transporting data. They set no service targets.
+
 ## Repeated merges
 
 The [merge check](../crates/trail-store/src/events.rs) can skip the recursive walk when every candidate parent is a head in the writer transaction. Any strict ancestor would already have a child. If even one parent has a child, the query walks the ancestry of **all** candidates and the same Rust antichain check decides whether to admit the merge. This relies on intact parent lookups. Historical parents remain valid when mutually incomparable.
