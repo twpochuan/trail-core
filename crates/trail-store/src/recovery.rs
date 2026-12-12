@@ -76,7 +76,7 @@ pub(crate) fn backup(db: &Connection, destination: &Path) -> Result<(), StoreErr
 
 #[cfg(test)]
 mod tests {
-    use crate::{BriefFacts, Store, SCHEMA};
+    use crate::{BriefFacts, Store};
     use rusqlite::{params, Connection};
     use serde_json::{json, Value};
     use std::path::PathBuf;
@@ -139,8 +139,11 @@ mod tests {
         let dbpath = dir.0.join("trail.sqlite3");
         let db = Connection::open(&dbpath).unwrap();
         super::journal(&db, true).unwrap();
-        // WP-01 authorities have the immutable canonical bodies and no WP-02 projections.
-        db.execute_batch(SCHEMA).unwrap();
+        db.execute_batch(include_str!("../../../fixtures/wp-01.sql"))
+            .unwrap();
+        let original_id: String = db
+            .query_row("SELECT store_id FROM authority", [], |row| row.get(0))
+            .unwrap();
         let source = trail_model::decode_event(S1).unwrap();
         db.execute(
             "INSERT INTO events VALUES (?1,?2,?3,?4,1,?5)",
@@ -155,6 +158,7 @@ mod tests {
         .unwrap();
         drop(db);
         let mut writer = Store::open(&dir.0).unwrap();
+        assert_eq!(writer.store_id(), original_id);
         assert_eq!(
             writer.lookup_alias(ALIAS).unwrap()["objects"]
                 .as_array()
@@ -301,7 +305,8 @@ mod tests {
         assert_eq!(store.anchors(REPO, TARGET).unwrap(), before);
         let expected = store.export_packet().unwrap();
         drop(store);
-        let store = Store::open(&dir.0).unwrap();
+        // A plain init on an existing store must preserve the explicit choice.
+        let store = Store::init(&dir.0).unwrap();
         let db = Connection::open(dir.0.join("trail.sqlite3")).unwrap();
         let mode: String = db
             .pragma_query_value(None, "journal_mode", |r| r.get(0))

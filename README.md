@@ -33,7 +33,13 @@ trail --store ./second ref get refs/work/restore
 
 Read current heads using `event get ORIGIN ULID`. Add `--rev ID` for an immutable read. Use `event incoming ORIGIN ULID --rev ID` for incoming edges and `alias lookup FILE` for an exact string-annotation match on any head. Ref CAS and alias lookup accept the JSON requests in the [wire contract](docs/m1-contract.md). A stored request receipt can be replayed after clearing or reclaiming the ref.
 
-By default, `trail init` creates `.trail/store/.gitignore` with a single `*` rule before opening the database. Only `.trail/repo-id` is meant to travel with the checkout. Existing ignore files are preserved. Check your own rules for custom store directories. If a database is already tracked, ignoring it will not untrack it or remove it from Git history.
+### Keep local history safe
+
+`trail init` creates `.trail/store/.gitignore` with a single `*` rule for the default store under the current directory. This includes `--store .trail/store`, `--store ./.trail/store` and the corresponding absolute path. Existing ignore files are preserved. If you have your own rules or use a custom directory, verify that they cover the database and its journal files. Commit only `.trail/repo-id` to share the repository identity.
+
+**Upgrading an existing store?** Run `trail init` once from the same directory to add a missing ignore file. Ordinary reads and writes do not install it. Check `git status --short -- .trail/store` and `git ls-files -- .trail/store` before committing. An ignore rule cannot untrack a database or remove it from Git history.
+
+**Git cleanup can delete local history.** Preview ignored files with `git clean -ndX`. A cleanup that removes ignored files can delete the entire store, including local refs and receipts. For long-lived data, use `--store` with a directory outside the checkout and keep a complete backup. An event export alone omits local authority state.
 
 New local stores use SQLite WAL. Use `init --journal delete` to select rollback journaling. In WAL mode an open snapshot can postpone checkpoint progress and allow the WAL file to grow. The store API can back up a consistent snapshot to a fresh destination and rebuild its derived indexes from immutable history. A backup includes the local authority, ref generations and receipts.
 
