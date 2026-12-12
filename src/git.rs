@@ -1,11 +1,11 @@
 pub(crate) use crate::git_tree::GitError;
-use crate::git_tree::{is_oid, passage, Entry, Git};
+use crate::git_tree::{passage, Entry, Git};
 use serde_json::{json, Value};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use trail_model::is_uuid;
+use trail_model::{is_uuid, GitAnchor};
 
 fn identity(bytes: &[u8]) -> Result<&str, GitError> {
     let raw = bytes
@@ -116,37 +116,35 @@ impl GitReader {
         }
         Ok(json!({"target":{"scheme":"git-path","repo":self.id,"path":path},"at":at}))
     }
-    pub(crate) fn compare(&self, anchor: &Value, commit: Option<&str>) -> Result<Value, GitError> {
-        let a = Anchor::parse(anchor, self.id())?;
-        if a.format != self.format() {
-            return Ok(json!({"status":"object_format_mismatch"}));
-        }
-        let Some(oid) = commit else {
-            return Ok(json!({"status":"commit_unavailable"}));
-        };
-        Ok(match self.git.walk(oid, a.path) {
-            Ok(Entry::File(blob)) => {
-                json!({"status":if blob==a.blob {"file_unchanged"} else {"file_changed"}})
-            }
-            Ok(Entry::Missing) => json!({"status":"path_missing"}),
-            Ok(Entry::Other(part, ty)) => {
-                json!({"status":"unsupported_entry_type","component":part,"entry_type":ty})
-            }
+    pub(crate) fn observe(&self, commit: &str, path: &str) -> Result<Observation, GitError> {
+        Ok(match self.git.walk(commit, path) {
+            Ok(Entry::File(blob)) => Observation::File(blob),
+            Ok(Entry::Missing) => Observation::Status(json!({"status":"path_missing"})),
+            Ok(Entry::Other(part, ty)) => Observation::Status(
+                json!({"status":"unsupported_entry_type","component":part,"entry_type":ty}),
+            ),
             Err(e) if matches!(e.code, "object_unavailable" | "commit_unavailable") => {
-                json!({"status":e.code})
+                Observation::Status(json!({"status":e.code}))
             }
             Err(e) => return Err(e),
         })
     }
-    pub(crate) fn open(&self, anchor: &Value) -> Result<Vec<u8>, GitError> {
-        let a = Anchor::parse(anchor, self.id())?;
-        if a.format != self.format() {
+
+    pub(crate) fn open(&self, anchor: &GitAnchor) -> Result<Vec<u8>, GitError> {
+        if anchor.target.repo != self.id() {
+            return Err(GitError::new(
+                "repo_id_mismatch",
+                "Anchor addresses a different repository",
+            ));
+        }
+        let a = &anchor.at;
+        if a.object_format != self.format() {
             return Err(GitError::new(
                 "object_format_mismatch",
                 "The pin uses a different Git object format",
             ));
         }
-        let oid = self.git.walk(a.commit, a.path)?.file()?;
+        let oid = self.git.walk(&a.commit, &anchor.target.path)?.file()?;
         if oid != a.blob {
             return Err(GitError::new(
                 "pin_mismatch",
@@ -170,72 +168,9 @@ fn range_error() -> GitError {
     )
 }
 
-struct Anchor<'a> {
-    format: &'a str,
-    commit: &'a str,
-    blob: &'a str,
-    path: &'a str,
-    lines: Option<[u64; 2]>,
-}
-impl<'a> Anchor<'a> {
-    fn parse(value: &'a Value, id: &str) -> Result<Self, GitError> {
-        let invalid = || GitError::new("invalid_anchor", "Invalid Git anchor");
-        let target = &value["target"];
-        let at = &value["at"];
-        if target["scheme"] != "git-path" || target.as_object().is_none_or(|m| m.len() != 3) {
-            return Err(invalid());
-        }
-        if target["repo"] != id {
-            return Err(GitError::new(
-                "repo_id_mismatch",
-                "Anchor addresses a different repository",
-            ));
-        }
-        let format = at["object_format"].as_str().ok_or_else(invalid)?;
-        let width = match format {
-            "sha1" => 40,
-            "sha256" => 64,
-            _ => return Err(invalid()),
-        };
-        let commit = at["commit"]
-            .as_str()
-            .filter(|s| is_oid(s, width))
-            .ok_or_else(invalid)?;
-        let blob = at["blob"]
-            .as_str()
-            .filter(|s| is_oid(s, width))
-            .ok_or_else(invalid)?;
-        let path = target["path"].as_str().ok_or_else(invalid)?;
-        let lines = match at.get("lines") {
-            None => None,
-            Some(v) => {
-                let [a, b] = v.as_array().ok_or_else(range_error)?.as_slice() else {
-                    return Err(range_error());
-                };
-                let bounds = [
-                    a.as_u64().ok_or_else(range_error)?,
-                    b.as_u64().ok_or_else(range_error)?,
-                ];
-                if bounds[0] == 0 || bounds[0] > bounds[1] {
-                    return Err(range_error());
-                }
-                Some(bounds)
-            }
-        };
-        if at
-            .as_object()
-            .is_none_or(|m| m.len() != 3 + usize::from(lines.is_some()))
-        {
-            return Err(invalid());
-        }
-        Ok(Self {
-            format,
-            commit,
-            blob,
-            path,
-            lines,
-        })
-    }
+pub(crate) enum Observation {
+    File(String),
+    Status(Value),
 }
 
 /// Create a custodian declaration in the worktree. The custodian stages and commits it.

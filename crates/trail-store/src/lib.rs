@@ -9,6 +9,7 @@ mod refs;
 
 pub use error::StoreError;
 pub use events::StoredRevision;
+pub use queries::{BriefFacts, HeadFacts, Review};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use serde_json::Value;
 use std::path::Path;
@@ -175,18 +176,6 @@ impl Store {
         })
     }
 
-    /// Check the shape of a Git anchor before a client opens user-supplied JSON.
-    pub fn validate_anchor(anchor: &Value) -> Result<(), StoreError> {
-        if anchor["target"]["scheme"] != "git-path" {
-            return Err(StoreError::new(
-                "unsupported_scheme",
-                "Expected a git-path anchor",
-            ));
-        }
-        trail_model::validate_anchors(&serde_json::json!([anchor]))
-            .map_err(|error| StoreError::new("invalid_request", error.to_string()))
-    }
-
     pub fn is_coordinate(value: &Value) -> bool {
         trail_model::valid_coordinate(value)
     }
@@ -262,11 +251,15 @@ impl Store {
         queries::anchors(&self.connection, repo, path)
     }
 
-    pub fn brief_for_path(&mut self, repo: &str, path: &str) -> Result<Value, StoreError> {
+    pub fn brief_for_path(&mut self, repo: &str, path: &str) -> Result<BriefFacts, StoreError> {
         queries::brief_for_path(&mut self.connection, repo, path)
     }
 
-    pub fn brief_for_object(&mut self, origin: &str, object: &str) -> Result<Value, StoreError> {
+    pub fn brief_for_object(
+        &mut self,
+        origin: &str,
+        object: &str,
+    ) -> Result<BriefFacts, StoreError> {
         queries::brief_for_object(&mut self.connection, origin, object)
     }
 

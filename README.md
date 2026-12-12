@@ -61,6 +61,8 @@ trail brief open anchor.json
 
 The coordinate report lists the object's current heads, exact review targets and authors, directly cited evidence, and unresolved direct citations. A path report finds the heads that still rely on a matching pin. Use exact repository-relative names. Absolute paths, empty components, `.` and `..` return `invalid_path`. Each evidence row includes `target` and `at`. Pass those two fields together as `anchor.json` to read the original bytes. A file change concerns the entire blob, including changes outside the cited lines. The event packet and immutable Git objects also suffice to [reconstruct the handoff independently](docs/independent-reader.md).
 
+A report reads each matching path once at the selected commit and compares the resulting tree entry with every historical pin. Rust callers receive `BriefFacts` from `Store::brief_for_path` and `Store::brief_for_object`. The snapshot holds heads, citations, unresolved coordinates, current reviews and anchors grouped by revision. Use `Store::get` for complete event bytes.
+
 Read the [observed contract handoff and candidate format decision](docs/git-handoff.md) for an example using this repository's own Git history.
 
 ## Native candidates

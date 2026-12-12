@@ -76,7 +76,7 @@ pub(crate) fn backup(db: &Connection, destination: &Path) -> Result<(), StoreErr
 
 #[cfg(test)]
 mod tests {
-    use crate::{Store, SCHEMA};
+    use crate::{BriefFacts, Store, SCHEMA};
     use rusqlite::{params, Connection};
     use serde_json::{json, Value};
     use std::path::PathBuf;
@@ -115,14 +115,17 @@ mod tests {
         }
     }
 
-    fn state(store: &mut Store, decision: &str) -> Value {
-        json!({
-            "id":store.store_id(), "packet":store.export_packet().unwrap(),
-            "heads":store.heads(B,NOTE).unwrap(), "alias":store.lookup_alias(ALIAS).unwrap(),
-            "edges":store.incoming(A,DECISION,decision).unwrap(),
-            "anchors":store.anchors(REPO,TARGET).unwrap(), "brief":store.brief_for_path(REPO,TARGET).unwrap(),
-            "object_brief":store.brief_for_object(A,DECISION).unwrap(), "ref":store.ref_get(KEY).unwrap()
-        })
+    fn state(store: &mut Store, decision: &str) -> (Value, BriefFacts, BriefFacts) {
+        (
+            json!({
+                "id":store.store_id(), "packet":store.export_packet().unwrap(),
+                "heads":store.heads(B,NOTE).unwrap(), "alias":store.lookup_alias(ALIAS).unwrap(),
+                "edges":store.incoming(A,DECISION,decision).unwrap(),
+                "anchors":store.anchors(REPO,TARGET).unwrap(), "ref":store.ref_get(KEY).unwrap()
+            }),
+            store.brief_for_path(REPO, TARGET).unwrap(),
+            store.brief_for_object(A, DECISION).unwrap(),
+        )
     }
 
     fn count(db: &Connection) -> i64 {
@@ -198,10 +201,11 @@ mod tests {
         assert_eq!(cleared, json!({"code":"ok","generation":2,"target":null}));
 
         let before = state(&mut writer, &decision);
-        assert_eq!(before["packet"]["events"].as_array().unwrap().len(), 8);
+        let (snapshot, brief, object_brief) = &before;
+        assert_eq!(snapshot["packet"]["events"].as_array().unwrap().len(), 8);
         let mut expected_heads = [merged.as_str(), fork.as_str()];
         expected_heads.sort_unstable();
-        for (head, id) in before["heads"]
+        for (head, id) in snapshot["heads"]
             .as_array()
             .unwrap()
             .iter()
@@ -209,30 +213,24 @@ mod tests {
         {
             assert_eq!(head["revision_id"], id);
         }
-        assert_eq!(before["heads"].as_array().unwrap().len(), 2);
+        assert_eq!(snapshot["heads"].as_array().unwrap().len(), 2);
         assert_eq!(
-            before["alias"],
+            snapshot["alias"],
             json!({"objects":[
             {"origin_store_id":A,"object_ulid":NOTE},{"origin_store_id":B,"object_ulid":NOTE}]})
         );
         assert_eq!(
-            before["anchors"][0]["evidence"]["revision_id"],
+            snapshot["anchors"][0]["evidence"]["revision_id"],
             source.revision_id
         );
         assert_eq!(
-            before["object_brief"][0]["citations"][0]["coordinate"]["revision_id"],
+            object_brief.heads[0].citations[0].revision_id,
             source.revision_id
         );
-        assert_eq!(
-            before["object_brief"][0]["reviews"]
-                .as_array()
-                .unwrap()
-                .len(),
-            2
-        );
-        assert_eq!(before["brief"].as_array().unwrap().len(), 2);
-        assert_eq!(before["ref"]["generation"], 2);
-        assert!(before["ref"]["target"].is_null());
+        assert_eq!(object_brief.heads[0].reviews.len(), 2);
+        assert_eq!(brief.heads.len(), 2);
+        assert_eq!(snapshot["ref"]["generation"], 2);
+        assert!(snapshot["ref"]["target"].is_null());
 
         let db = Connection::open(&dbpath).unwrap();
         let (log, checkpointed): (i64, i64) = db
