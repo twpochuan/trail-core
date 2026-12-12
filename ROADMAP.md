@@ -2,7 +2,7 @@
 
 trail-core preserves immutable revisions, exchanges them across stores and lets a named authority publish a decision through a ref. The first client, `trail brief`, follows a decision back to a Git file and the review of that exact decision.
 
-The next milestone is [M2.5 core hardening and interoperability foundations](docs/m2-5-hardening-plan.md). Work on the core and downstream applications can proceed in parallel. Preserve permitted evidence that would be impossible to recover later. Choose new shared behavior when a concrete workflow shows what two readers need to agree on.
+The [M2.5 hardening cases](docs/m2-5-hardening-plan.md) establish a baseline for downstream integration. The next step is to observe a real consumer. Record the workflow, permissions, workload and cost of replay before choosing any of the independent expansion triggers below.
 
 ## M1 - The minimum contract
 
@@ -29,7 +29,7 @@ Alex records a decision about a file. Blair reviews that revision. From Alex's c
 
 ## M2.5 - Core hardening and interoperability foundations
 
-**P0 implemented.** The [conformance cases](docs/conformance.md), [capture procedure](docs/independent-reader.md) and [recovery workflow](docs/recovery.md) protect the existing contract and let a reader reconstruct a retained observation. The [hardening plan](docs/m2-5-hardening-plan.md) describes the remaining P1 experiments.
+**Implemented and exercised locally.** The [conformance cases](docs/conformance.md), [capture procedure](docs/independent-reader.md) and [recovery workflow](docs/recovery.md) protect the existing contract and let a reader reconstruct a retained observation. The [interruption checks](docs/recovery.md#failure-boundaries), [measured workload](docs/workload.md), [Lean model](docs/lean.md) and [Git experiment](docs/git-exchange.md) have separate scopes. None establishes a deployment capacity or a cross-application policy.
 
 | Priority | Work | Evidence of completion |
 |---|---|---|
