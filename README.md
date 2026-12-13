@@ -152,7 +152,11 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-Foundation runs on PRs and pushes to `main`. Run `python3 -B tests/release_cases.py` with Python 3.11 or later to check version selection and publication offline. Foundation also builds the CLI and exercises [compatibility and exchange](docs/conformance.md), ref races, recovery, Git comparisons and the recorded handoff on each supported platform. The handoff replay requires full Git history and a Git executable that supports `--no-lazy-fetch`. For the optional offline Lean model, run `python3 tools/check.py --lean` after installing the pinned Lean toolchain, or select an executable with `--lean PATH`. [Foundation workflow](.github/workflows/foundation.yml)
+[Foundation](.github/workflows/foundation.yml) checks the full change on each PR and push to `main`. For changes limited to `README.md`, `ROADMAP.md`, `AGENTS.md` and Markdown under `docs/`, Quality checks whitespace and runs `python3 -B tests/wire_fixtures.py` without building Rust. The other five jobs are skipped. Changes to [the M1 contract](docs/m1-contract.md) always run the full suite because its examples are CLI test inputs.
+
+On a full run, Quality checks formatting, linting, metadata and offline release behavior. CrateLens and four native jobs then run in parallel. Each platform builds the CLI and exercises [compatibility and exchange](docs/conformance.md), ref races, recovery, Git comparisons and the recorded handoff. The handoff replay requires full Git history and a Git executable that supports `--no-lazy-fetch`.
+
+Run `python3 -B tests/release_cases.py` with Python 3.11 or later to check version selection and publication offline. For the optional offline Lean model, run `python3 tools/check.py --lean` after installing the pinned Lean toolchain, or select an executable with `--lean PATH`.
 
 ## Project documents
 

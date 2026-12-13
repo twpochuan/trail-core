@@ -2,7 +2,9 @@
 
 ## Hosted candidates and releases
 
-Open **Actions > Native candidates and releases > Run workflow**. Select `main` and enter the full SHA of a commit on `main` with a successful Foundation push run. The first supported four-platform commit is `ac696fc5fa935540c5b501ea285f0b9ea913f8c1`. Earlier packagers use a different command interface. Leave `publish` off for a candidate. Each native runner builds the locked source and packages the executable with [LICENSE](../LICENSE). Rust compilation remaps build paths. The receiving check extracts the archive to a fresh directory, moves it, then exercises the delivered binary against a fresh store.
+Open **Actions > Native candidates and releases > Run workflow**. Select `main` and enter the full SHA of a commit on `main` whose Foundation push run passed Quality, CrateLens and all four native jobs. [Documentation-only runs](../README.md#contributor-checks) with skipped jobs do not qualify. If the latest commit only updates documentation, select the most recent fully tested commit containing the intended changes.
+
+The first supported four-platform commit is `ac696fc5fa935540c5b501ea285f0b9ea913f8c1`. Earlier packagers use a different command interface. Leave `publish` off for a candidate. Each native runner builds the locked source and packages the executable with [LICENSE](../LICENSE). Rust compilation remaps build paths. The receiving check extracts the archive to a fresh directory, moves it, then exercises the delivered binary against a fresh store.
 
 | Native runner | Target and archive |
 |---|---|
