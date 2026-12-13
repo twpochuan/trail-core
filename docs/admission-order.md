@@ -8,6 +8,7 @@
 | Had a review arrived by the third successful addition since a known baseline? | Baseline plus a complete local sequence of atomic additions through that batch, or a capture at that exact cut. Keep the bodies to read the review. |
 | Which report could an agent have opened at a clock time? | Also establish the mapping from time to a committed snapshot, Git inputs and visibility rules. |
 | Did the agent actually read it or adopt it? | Separate read evidence or an adoption record with the ref, receipt and applicable policy. |
+| Which inputs did an execution use? | An [execution record](cross-application.md#x13-causal-provenance) from a source the reader trusts, identifying the operation, prior state, rule, inputs consumed and output. An admission log can show when an input became available locally. |
 
 ## Two histories with the same observations
 
@@ -53,6 +54,7 @@ Before the first durable write, identify the questions a future reader must answ
 | Revisions, adoption records and observations | Which exact versions, transaction boundaries, policy versions and delivered outputs must remain available? | Reproduce a selected decision. Report gaps when an intermediate state cannot be proved. |
 | External originals and excerpts | Who controls the bytes, archives, backups and removal? What may remain after removal? | Open a retained original offline. With only a digest or summary, report the limits of verification. Keep an unknown cause distinct from confirmed deletion. |
 | Derived indexes and summaries | Which results can be rebuilt from retained inputs and versioned rules? | Run [X12](cross-application.md#x12-reconstruct-derived-knowledge). Preserve the actual generated output if a later decision cites it. |
+| Controlled comparisons | Which baseline, executable rule, environment, external inputs and random choices must be retained to repeat a run? | In [X15](cross-application.md#x15-counterfactual-reconstruction), check what varied within each pair. Preserve the recorded outcome separately from simulated outputs. |
 
 These are retention choices for a deployment. The current packet contract still requires every parent in the receiving store or the import. Replacing a stored ancestor with a summary would break exact pins and ancestry. No pruning, compaction or new archive format is proposed here.
 

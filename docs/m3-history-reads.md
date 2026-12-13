@@ -59,13 +59,15 @@ Start with the [retained observations](independent-reader.md) and [local admissi
 
 The first exercise covers events. A view that also promises historical adoption must account for ref updates and clears even when no new revision arrives. Keep local authority data out of event packets. Preserve current format tags, canonical bytes and pins. Test old data on the new reader, incompatible readers on upgraded stores and saved positions across upgrades against the [compatibility matrix](conformance.md#read-and-write-matrix).
 
+For [X13–X15](cross-application.md#x13-causal-provenance), separate reading the recorded outcome from running the decision rule again. During M3-A, list the inputs each task needs. During M3-E, replay the records in a fresh store and compare the exact citations and reviews. Omit the cited rule object and all its revisions from a second replay. The stored outcome should remain readable and the rule citation unresolved. The application must report that it cannot reproduce the decision.
+
 ## Delivery and measurement
 
 1. **M3-A. Establish the reference results.** Turn the two-reader exercise into self-contained fixtures. Save the packets, intended commit groups and expected observations independently. Start with the [exchange checks](conformance.md#run-locally) and compare isolated replays before changing storage.
 2. **M3-B. Exercise bounded reads.** Test concurrent writes between requests and process restarts without keeping a database transaction open while an agent reasons. Measure the work needed for one page separately from its output size.
 3. **M3-C. Exercise incremental recovery.** Compare the recovered result with the chosen reference after each supported interruption. Include discovery, transfer, application and checkpoint costs. The [existing workload](workload.md#separate-history-size-matching-reviews-and-update-size) starts with a known update and omits discovery.
 4. **M3-D. Measure from the start.** Alongside M3-A, vary [reader population and shared citations](workload.md#many-agents-sharing-evidence) independently of the number of concurrent processes. Measure one correction and the work of finding readers still citing the original.
-5. **M3-E. Verify each change.** Run compatibility checks and rebuild deterministic views from permitted inputs under fixed rules. Compare results with an independent calculation. Use [X8–X12](cross-application.md#candidate-cases-for-m3) selectively and report the exact cases exercised.
+5. **M3-E. Verify each change.** Run compatibility checks and rebuild deterministic views from permitted inputs under fixed rules. Compare results with an independent calculation. Use [X8–X15](cross-application.md#candidate-cases-for-m3) selectively and report the exact cases exercised.
 
 Record history size, match count, changes per commit, response bytes, elapsed time, peak memory and disk use. Compare normal updates, full replay and recovery against a consumer's stated budget. Consider materializing current heads only if long revision chains make that lookup a bottleneck. Include the cost of writes and index rebuilds. Measure integrity checks and verified backups separately. Bounded output alone says little about their memory use. Use deterministic correctness checks in CI and report timings with their environment.
 

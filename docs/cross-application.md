@@ -22,7 +22,7 @@ Report partial results at the scope tested. The [full conformance cases](#seven-
 
 ## Candidate cases for M3
 
-X8–X12 are optional design exercises for the [M3 read plan](m3-history-reads.md). They leave the X1–X7 interoperability criteria unchanged. Start with ordinary records, exact citations and isolated replays. Keep the application rules and expected answers with the test inputs. Identify any behavior that needs a new core guarantee.
+X8–X15 are optional design exercises for the [M3 read plan](m3-history-reads.md). They leave the X1–X7 interoperability criteria unchanged. Start with ordinary records, exact citations and isolated replays. Keep the application rules and expected answers with the test inputs. Identify any behavior that needs a new core guarantee.
 
 ### X8. Independent agent observations
 
@@ -55,6 +55,31 @@ Use the [shared evidence workload](workload.md#many-agents-sharing-evidence). Ve
 From each current plan in X8, collect the source editions it cites. A separate rule lists agents whose plan still cites N1. The expected result is B and C. A delivery query for N2 returns A and C. Discard only the derived indexes in a disposable copy, rebuild under the same rule version and access scope, and compare both lists and their exact pins with the expected results. Rebuild again after redelivery.
 
 The store rebuild covers [core lookups](recovery.md#diagnose-a-failed-check). The application rebuilds its own views. Retain decisions, observations and any generated text cited as evidence. Withhold a required input in a separate control and report the resulting gap.
+
+### X13. Causal provenance
+
+Why did A's plan in [X8](#x8-independent-agent-observations) switch to west? Extend the example with a routing rule. If the east departure is closed, choose west. Otherwise follow the supplied notice. In the recorded run, east was open and the planner supplied N2. The rule chose west. A's plan also cites forecast F, which the routing rule never read.
+
+Have the application record the operation, prior state, exact rule revision, inputs consumed and output as it runs. Use ordinary `cites` edges to find the pinned records. Check the execution record against the fixture. N2 must appear among the inputs and F must appear only as context for the plan. Withhold the execution record and keep the plan and deliveries. The reader can still report the plan's citations but must leave actual input use unknown.
+
+### X14. Competing causal hypotheses
+
+Two reviewers explain the same westbound plan. One attributes the change to N2. The other cites a report that the east departure was closed. Store each explanation as its own versioned object, for example `example/hypothesis`. Each cites the plan and its proposed cause. The application can label those roles with exact coordinates in an event annotation such as `example/roles`. Check that each coordinate matches a citation.
+
+Attach a `verifies` review and a `contradicts` review to the first hypothesis. Revise it to limit the claim to the recorded rule with east open. Repeat the citations in the new snapshot. After exchange and index rebuild, query incoming citations on the plan. Open the citing revisions and filter by hypothesis kind and head status. Expect two current explanations and one earlier revision. Both reviews must still target that earlier revision. Their count cannot settle the disagreement.
+
+### X15. Counterfactual reconstruction
+
+Would A's route have changed if the planner had supplied N1 instead? Have the application run two simulations from the same state immediately before the choice. Keep the rule revision, environment and other inputs fixed. Change only the supplied notice. Repeat the pair with east closed as a control.
+
+| Starting state | N2 supplied (west) | N1 supplied (east) | Does the choice change? |
+|---|---|---|---|
+| East open | West | East | Yes |
+| East closed | West | West | No |
+
+Give each simulated run its own object. Pin its baseline, rule and input, label the intervention and save its output. Replay the records in isolation and check all four results against the table. The original plan and execution record must remain unchanged. The comparison describes this rule under these conditions. It cannot establish how a traveler actually behaved. For a stochastic model, record the randomness and repeat the comparison across trials before estimating an effect.
+
+These cases use the [current event format](m1-contract.md#event-bodies-coordinates-and-edges). Revision ancestry describes edits to one object. A citation identifies a source. Neither establishes causation. The application interprets roles, evaluates explanations and runs simulations. The core preserves the records and exact links. No `causes` verb or inference engine is required.
 
 ## What stays with the application
 
