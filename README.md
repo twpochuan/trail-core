@@ -34,7 +34,7 @@ Each record has a stable identity and a history of immutable revisions. **Correc
 
 Applications can use the Rust libraries or the `trail` CLI and its JSON protocol. They can exchange [event packets](docs/git-handoff.md#wire-decision) and reconstruct the same links in a separate SQLite store.
 
-We use [concrete workflows](docs/cross-application.md#when-to-use-each-case) to decide which capabilities belong in the core. The [next design question](docs/m3-history-reads.md) is how an agent can finish reading a large history while another agent corrects the evidence, then catch up on what changed.
+We use [concrete workflows](docs/cross-application.md#when-to-use-each-case) to decide which capabilities belong in the core. An agent can [finish reading a fixed history](docs/event-pages.md) while another corrects the evidence, then catch up on what changed. [Local measurements](docs/catch-up-cost.md) show when a full replay can still be faster.
 
 We don't yet know the full range of things that can be built on it. That's part of what we're trying to find out.
 

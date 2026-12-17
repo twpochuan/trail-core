@@ -41,7 +41,7 @@ Alex records a decision about a file. Blair reviews that revision. From Alex's c
 
 ## M3 - Read a stable history and catch up
 
-**M3-A through M3-C have executable checks. M3-D has initial measurements.** The first contract covers the complete event set at selected local cuts. A reader can recover an earlier edition by its exact coordinate. Applications determine what each agent may see, what it received and how it responds to a correction.
+**M3-A through M3-C have executable checks. M3-D has [end-to-end measurements](docs/catch-up-cost.md).** The first contract covers the complete event set at selected local cuts. A reader can recover an earlier edition by its exact coordinate. Applications determine what each agent may see, what it received and how it responds to a correction.
 
 | Priority | Work | Acceptance |
 |---|---|---|
@@ -50,7 +50,7 @@ Alex records a decision about a file. Blair reviews that revision. From Alex's c
 | P0 | M3-C. Discover changes and resume | Compare catch-up with full replay. Where ordered history is promised, verify each retained commit as well. After a gap or divergent restore, rebuild from a fresh baseline and identify any lost coverage. |
 | P0 | M3-D. Measure shared and individual histories | Start [synthetic workloads](docs/workload.md#many-agents-sharing-evidence) early. Measure exact reads, incoming citations, updates and recovery before choosing batch APIs, indexes or storage changes. |
 | P0 | M3-E. Check compatibility and reconstruction | Replay [published formats](docs/conformance.md#read-and-write-matrix) at original coordinates. Test upgrades, saved positions and reconstruction from the inputs each reader is allowed to use. |
-| P1 | Evaluate two independent additions | Compare a batch interface with repeated reads through one open store. Check whether an authorized caller can investigate a lost reply without attempting a write. |
+| P1 | Evaluate two independent additions | [Keep single-pin reads for now](docs/catch-up-cost.md#should-exact-reads-be-batched). Check whether an authorized caller can investigate a lost reply without attempting a write. |
 
 Use the [two-reader exercise](docs/m3-history-reads.md#two-readers-one-correction) and [incremental checks](tests/event_changes.py) as controls for measurement and compatibility. Cursors remain opaque to callers.
 
