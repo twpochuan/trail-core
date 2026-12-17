@@ -12,6 +12,11 @@ import tarfile
 import tempfile
 import zipfile
 
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
+
 
 TARGETS = ("aarch64-apple-darwin", "x86_64-unknown-linux-gnu",
            "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc")
@@ -27,6 +32,20 @@ def digest(path):
 
 def text(command, cwd=None, *, env=None):
     return subprocess.check_output(command, cwd=cwd, text=True, env=env).strip()
+
+
+def build_toolchain(checkout):
+    with (checkout / "rust-toolchain.toml").open("rb") as source:
+        channel = tomllib.load(source)["toolchain"]["channel"]
+    # Keep inherited Cargo settings and wrappers from redirecting the compiler.
+    env = dict(os.environ, RUSTUP_TOOLCHAIN=channel, RUSTC_WRAPPER="", RUSTC_WORKSPACE_WRAPPER="")
+    env.pop("CARGO_BUILD_RUSTC", None)
+    env["RUSTC"] = text(["rustup", "which", "rustc"], checkout, env=env)
+    env["CARGO"] = text(["rustup", "which", "cargo"], checkout, env=env)
+    compiler = text([env["RUSTC"], "-vV"], checkout, env=env)
+    if f"release: {channel}" not in compiler.splitlines():
+        raise ValueError(f"rust-toolchain.toml requires Rust {channel}, got {compiler}")
+    return env, compiler
 
 
 def dependencies(binary):
@@ -91,18 +110,18 @@ def build(args):
         with snapshot.open("rb") as archive_input:
             subprocess.run(["tar", "-xf", "-"], stdin=archive_input, cwd=checkout, check=True)
         target_dir = work / "target"
-        compiler = text(["rustc", "-vV"], checkout)
+        env, compiler = build_toolchain(checkout)
         target = next(line[6:] for line in compiler.splitlines() if line.startswith("host: "))
         if target not in TARGETS or (args.target and target != args.target):
             raise ValueError(f"Unsupported or unexpected native Rust host: {target}")
         windows = target.endswith("-msvc")
         exe = "trail.exe" if windows else "trail"
         archive_name = f"trail-{target}" + (".zip" if windows else ".tar.gz")
-        command = ["cargo", "build", "--release", "--locked", "--target", target, "--bin", "trail"]
+        command = [env["CARGO"], "build", "--release", "--locked", "--target", target, "--bin", "trail"]
         if args.offline:
             command.append("--offline")
         cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).absolute()
-        sysroot = Path(text(["rustc", "--print", "sysroot"], checkout))
+        sysroot = Path(text([env["RUSTC"], "--print", "sysroot"], checkout, env=env))
         paths = [(cargo_home, "/cargo"), (sysroot, "/rust-toolchain"), (work, "/trail-build")]
         # Use Cargo's argument separator so a source or toolchain path may contain spaces.
         flags = []
@@ -113,7 +132,7 @@ def build(args):
         if windows:
             # MSVC also writes the PDB location into the PE debug directory.
             flags.append("-Clink-arg=/PDBALTPATH:%_PDB%")
-        env = dict(os.environ, CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags), CARGO_TARGET_DIR=str(target_dir))
+        env.update(CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags), CARGO_TARGET_DIR=str(target_dir))
         subprocess.run(command, cwd=checkout, env=env, check=True)
         binary = target_dir / target / "release" / exe
         data = binary.read_bytes()
@@ -144,7 +163,8 @@ def build(args):
                 "builder": {
                     "system": platform.system(), "machine": platform.machine(),
                     "os_version": platform.release(), "rustc": compiler,
-                    "cargo": text(["cargo", "--version"], checkout), "git": version, "no_lazy_fetch": True,
+                    "cargo": text([env["CARGO"], "--version"], checkout, env=env),
+                    "git": version, "no_lazy_fetch": True,
                 },
             }
             (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

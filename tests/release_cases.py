@@ -1,5 +1,6 @@
-"""Exercise stable version selection and GitHub publication without a network or tags."""
+"""Exercise native toolchain selection, versioning and publication without a network or tags."""
 import hashlib
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import github_release as github
+import package_candidate as candidate
 import release_version as versions
 
 
@@ -17,6 +19,31 @@ TAG = "v1.2.3"
 
 
 class ReleaseCases(unittest.TestCase):
+    def test_candidate_uses_the_snapshot_compiler(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkout = Path(directory)
+            (checkout / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.90.1"\n', encoding="utf-8")
+            compiler = "release: 1.90.1"
+
+            def probe(command, cwd, *, env):
+                self.assertEqual(cwd, checkout)
+                self.assertEqual(env["RUSTUP_TOOLCHAIN"], "1.90.1")
+                if command[:2] == ["rustup", "which"]:
+                    return f"/selected/{command[2]}"
+                self.assertEqual(command, ["/selected/rustc", "-vV"])
+                return compiler
+
+            with (patch.dict(os.environ, RUSTUP_TOOLCHAIN="stable", RUSTC="other", CARGO_BUILD_RUSTC="other"),
+                  patch.object(candidate, "text", probe)):
+                env, actual = candidate.build_toolchain(checkout)
+                self.assertEqual(env["RUSTC"], "/selected/rustc")
+                self.assertEqual(env["CARGO"], "/selected/cargo")
+                self.assertNotIn("CARGO_BUILD_RUSTC", env)
+                self.assertEqual(actual, compiler)
+                compiler = "release: 1.90.10"
+                with self.assertRaisesRegex(ValueError, "rust-toolchain.toml"):
+                    candidate.build_toolchain(checkout)
+
     def test_select_version(self):
         stable = {"tag_name": TAG, "draft": False, "prerelease": False}
         releases = [stable, dict(stable, tag_name="v2.0.0", prerelease=True)]

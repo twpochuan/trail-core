@@ -19,7 +19,9 @@ Download the combined `trail-candidate-<version>-<commit>` artifact. Each `manif
 
 ## Reproduce a native candidate
 
-From a clean checkout of the full source commit, run the packager on the matching native host. Select a fresh output directory outside the checkout. The script builds, archives and exercises the binary. The smoke test imports an event packet, reads a pinned revision and publishes a ref using compare-and-swap.
+From a clean checkout of the full source commit, run the packager on the matching native host. Use rustup and Python 3.11 or later (older Python versions need `tomli`). The packager selects Cargo and rustc from the source snapshot's `rust-toolchain.toml`, overriding inherited compiler settings and disabling compiler wrappers. It checks the Rust version before building and records the same compiler in the manifest.
+
+Select a fresh output directory outside the checkout. The receiver checks the manifest's Rust version against the archived source before running the relocated binary. The smoke test imports an event packet, reads a pinned revision and publishes a ref using compare-and-swap.
 
 ```sh
 python3 tools/package_candidate.py --source . --commit <full-commit-sha> --out <output-directory>
