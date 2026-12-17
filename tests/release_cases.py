@@ -1,11 +1,16 @@
 """Exercise native toolchain selection, versioning and publication without a network or tags."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import sys
+import tarfile
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+
+import native_candidate as receiver
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import github_release as github
@@ -25,24 +30,49 @@ class ReleaseCases(unittest.TestCase):
             (checkout / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.90.1"\n', encoding="utf-8")
             compiler = "release: 1.90.1"
 
-            def probe(command, cwd, *, env):
+            def probe(command, cwd, *, env, **options):
                 self.assertEqual(cwd, checkout)
+                self.assertEqual(options.get("encoding"), "utf-8")
                 self.assertEqual(env["RUSTUP_TOOLCHAIN"], "1.90.1")
                 if command == ["rustup", "which", "rustc"]:
                     return "/selected/rustc"
                 self.assertEqual(command, ["/selected/rustc", "-vV"])
                 return compiler
 
-            with (patch.dict(os.environ, RUSTUP_TOOLCHAIN="stable", RUSTC="other", CARGO_BUILD_RUSTC="other"),
-                  patch.object(candidate, "text", probe)):
+            with (patch.dict(os.environ, RUSTUP_TOOLCHAIN="stable", RUSTC="other", CARGO_BUILD_RUSTC="other",
+                             RUSTC_WRAPPER="other", RUSTC_WORKSPACE_WRAPPER="other"),
+                  patch.object(candidate.subprocess, "check_output", probe)):
                 env, actual, cargo = candidate.build_toolchain(checkout)
                 self.assertEqual(env["RUSTC"], "/selected/rustc")
+                self.assertEqual(env["RUSTC_WRAPPER"], "")
+                self.assertEqual(env["RUSTC_WORKSPACE_WRAPPER"], "")
                 self.assertEqual(cargo, ["rustup", "run", "1.90.1", "cargo"])
                 self.assertNotIn("CARGO_BUILD_RUSTC", env)
                 self.assertEqual(actual, compiler)
                 compiler = "release: 1.90.10"
                 with self.assertRaisesRegex(ValueError, "rust-toolchain.toml"):
                     candidate.build_toolchain(checkout)
+
+    def test_receiver_rejects_wrong_compiler_before_unpacking(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.tar"
+            (root / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.90.1"\n', encoding="utf-8")
+            (root / "Cargo.lock").touch()
+            (root / "LICENSE").touch()
+            with tarfile.open(source, "w", pax_headers={"comment": SOURCE}) as snapshot:
+                for name in ("Cargo.lock", "rust-toolchain.toml", "LICENSE"):
+                    snapshot.add(root / name, arcname=name)
+            manifest = root / "manifest.json"
+            manifest.write_text(json.dumps({
+                "source": {"commit": SOURCE, "archive_sha256": candidate.digest(source),
+                           "lockfile_sha256": candidate.digest(root / "Cargo.lock")},
+                "builder": {"rustc": "release: 1.90.10"},
+            }), encoding="utf-8")
+            # A compiler mismatch must be rejected before the receiver needs the binary archive.
+            args = SimpleNamespace(manifest=manifest, source_archive=source, source_commit=SOURCE)
+            with self.assertRaisesRegex(ValueError, "Manifest compiler differs"):
+                receiver.receive(args, root)
 
     def test_select_version(self):
         stable = {"tag_name": TAG, "draft": False, "prerelease": False}

@@ -31,7 +31,7 @@ def digest(path):
 
 
 def text(command, cwd=None, *, env=None):
-    return subprocess.check_output(command, cwd=cwd, text=True, env=env).strip()
+    return subprocess.check_output(command, cwd=cwd, encoding="utf-8", env=env).strip()
 
 
 def build_toolchain(checkout):

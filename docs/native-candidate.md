@@ -19,7 +19,9 @@ Download the combined `trail-candidate-<version>-<commit>` artifact. Each `manif
 
 ## Reproduce a native candidate
 
-From a clean checkout of the full source commit, run the packager on the matching native host. Use rustup and Python 3.11 or later (older Python versions need `tomli`). The packager selects Cargo and rustc from the source snapshot's `rust-toolchain.toml`, overriding inherited compiler settings and disabling compiler wrappers. It checks the Rust version before building and records the same compiler in the manifest.
+From a clean checkout of the full source commit, run the packager on the matching native host. Use rustup and Python 3.11 or later (older Python versions need `tomli`). Check Git with `git --no-lazy-fetch --version`. If the default Git lacks this option, pass `--git /path/to/git` to select a compatible executable.
+
+The packager selects Cargo and rustc from the source snapshot's `rust-toolchain.toml`, overriding inherited compiler settings and disabling compiler wrappers. It checks the Rust version before building and records the same compiler in the manifest.
 
 Select a fresh output directory outside the checkout. The receiver checks the manifest's Rust version against the archived source before running the relocated binary. The smoke test imports an event packet, reads a pinned revision and publishes a ref using compare-and-swap.
 
@@ -27,4 +29,6 @@ Select a fresh output directory outside the checkout. The receiver checks the ma
 python3 tools/package_candidate.py --source . --commit <full-commit-sha> --out <output-directory>
 ```
 
-Add `--offline` when the locked Cargo dependencies are cached. The earlier macOS-only M2 acceptance and archive hashes remain available in the [historical candidate record](https://github.com/twpochuan/trail-core/blob/bee4fb6a9a02c9dc596aa949d46f48fd63fb1e90/docs/native-candidate.md). [Recorded Git handoff](git-handoff.md)
+`--offline` applies only to Cargo. For a fully offline build, first install the exact toolchain named in `rust-toolchain.toml` with rustup and cache the locked dependencies with `cargo fetch --locked`.
+
+The earlier macOS-only M2 acceptance and archive hashes remain available in the [historical candidate record](https://github.com/twpochuan/trail-core/blob/bee4fb6a9a02c9dc596aa949d46f48fd63fb1e90/docs/native-candidate.md). [Recorded Git handoff](git-handoff.md)
