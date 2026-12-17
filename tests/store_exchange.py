@@ -295,6 +295,8 @@ def check_receipt(binary, root):
         lookup(None, Client(binary, backup))
         lookup(None, caller="other")
         lookup(None, request_id="unknown")
+        refuse(client, {**claim, "target": None}, "request_id_conflict")
+        lookup(original)
         clear = {**claim, "caller": "other", "expected_generation": 1, "target": None}
         cleared = accept(client, clear, 2)
         client.run("store", "rebuild")
@@ -304,8 +306,8 @@ def check_receipt(binary, root):
         assert not peer.run("ref", "receipt", "-", data=canonical(req), error="authority_mismatch")
         duplicate = b'{"caller":"alex",' + canonical(req)[1:]
         assert not client.run("ref", "receipt", "-", data=duplicate, error="invalid_request")
-        for bad in ({**req, "caller": ""}, {**req, "request_id": 1}, {**req, "store_id": "invalid"},
-                    {**req, "target": None}, claim):
+        for bad in ({**req, "caller": ""}, {**req, "request_id": ""}, {**req, "request_id": 1},
+                    {**req, "store_id": "invalid"}, {**req, "target": None}, {**req, "op": "cas"}, claim):
             assert not client.run("ref", "receipt", "-", data=canonical(bad), error="invalid_request")
         assert response(client, "ref", "get", claim["ref_key"]) == cleared
         assert response(client, "store", "check")["receipts"] == 2

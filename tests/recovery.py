@@ -51,7 +51,8 @@ def exercise(binary, root, mode):
 
     # The original writer advances after the snapshot. Keep the copy isolated.
     clear = {**claim, "expected_generation": 1, "request_id": "after", "target": None}
-    assert response(live, "ref", "cas", "-", body=clear)["generation"] == 2
+    cleared = {"code": "ok", "generation": 2, "target": None}
+    assert response(live, "ref", "cas", "-", body=clear) == cleared
     saved = Client(binary, backup)
     assert response(saved, "store", "restore", restored) == snapshot
     saved.run("store", "restore", restored, error="backup_exists")
@@ -72,16 +73,17 @@ def exercise(binary, root, mode):
     assert response(copy, "alias", "lookup", "-", body=lookup) == aliases
     assert response(copy, "store", "check") == snapshot
 
-    # Two isolated writers with the same authority can each issue generation 2.
-    alternate = {**clear, "request_id": "alternate", "target": coordinate(new)}
+    # Two copies can issue different receipts under the same three identifiers.
+    query = dict(op="receipt", store_id=snapshot["store_id"], caller=clear["caller"],
+                 request_id=clear["request_id"])
+    assert response(copy, "ref", "receipt", "-", body=query)["receipt"] is None
+    alternate = {**clear, "target": coordinate(new)}
     moved = {"code": "ok", "generation": 2, "target": coordinate(new)}
     assert response(copy, "ref", "cas", "-", body=alternate) == moved
     assert response(copy, "ref", "get", key) == moved
-    assert response(live, "ref", "get", key) == {"code": "ok", "generation": 2, "target": None}
-    query = dict(op="receipt", store_id=snapshot["store_id"], caller=clear["caller"],
-                 request_id=clear["request_id"])
-    assert response(live, "ref", "receipt", "-", body=query)["receipt"]["intent"] == clear
-    assert response(copy, "ref", "receipt", "-", body=query)["receipt"] is None
+    assert response(live, "ref", "get", key) == cleared
+    assert response(live, "ref", "receipt", "-", body=query)["receipt"] == {"intent": clear, "reply": cleared}
+    assert response(copy, "ref", "receipt", "-", body=query)["receipt"] == {"intent": alternate, "reply": moved}
     for writer in (live, copy):
         assert response(writer, "store", "check") == {**snapshot, "receipts": 2}
         assert response(writer, "ref", "cas", "-", body=claim) == receipt

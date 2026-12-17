@@ -67,11 +67,13 @@ The request uses the [control JSON profile](m1-contract.md) with exactly four fi
 
 A successful lookup returns the code `ok`, the three identifiers and a `receipt` field. Check the result before taking action.
 
-- An object contains the accepted CAS request in `intent` and its original result in `reply`. Compare the entire intent with the saved request. The caller and request ID pair applies across all keys at this authority. Use `ref get` for the present value.
+- An object contains the accepted CAS request in `intent` and its original result in `reply`. Compare the entire intent with the saved request. The caller and request ID pair applies across all keys at this authority. After `request_id_conflict`, lookup still returns the earlier accepted intent. Use `ref get` for the present value.
 - `null` means no accepted receipt was visible in this snapshot. A rejected, unsubmitted or still pending request can have the same result. A restored copy can also predate acceptance. Check other retained records before deciding whether to retry.
 - A different authority returns `authority_mismatch`. Invalid fields return `invalid_request` on a valid store. The decoder can also report `resource_limit`. Database errors and unsupported schemas leave the answer unknown.
 
-The lookup opens a read-only SQLite connection, checks the authority and reads one receipt in a single transaction. It never attempts CAS or migrates an unversioned database. On WAL stores SQLite can still use shared-memory and journal files. Ordinary inspection assumes an intact store. Run a full check on the current schema if integrity is in doubt. The authority ID cannot distinguish divergent restores. Caller names do not authenticate users. Restrict access to the entire store, including prior intents and targets.
+The lookup opens a read-only SQLite connection, checks the authority and reads one receipt in a single transaction. It never attempts CAS or migrates an unversioned database. On WAL stores SQLite may need to create `-wal` and `-shm` files. When they are missing and the directory is read-only, inspection can fail with `store_permission_denied`. Keep a sealed archive intact and inspect an isolated copy.
+
+Ordinary inspection assumes an intact store. It can return a damaged receipt that still parses as JSON. If integrity is in doubt, use `store check` on an isolated current-schema copy and compare with independent records. The expected ID guards this lookup only. It cannot identify which copy an earlier CAS reached. Divergent restores can each accept a different intent for the same caller and request ID. Caller names do not authenticate users. Restrict access to the entire store, including prior intents and targets.
 
 Try this with jq in a disposable store. The first lookup finds no acceptance even though the target is present. After losing the reply and clearing the ref, the second lookup still returns generation 1.
 

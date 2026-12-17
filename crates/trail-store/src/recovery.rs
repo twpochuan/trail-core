@@ -182,7 +182,8 @@ mod tests {
         );
         let decision = writer.ingest(D1).unwrap().revision_id;
         writer.ingest(R1).unwrap();
-        let reader = Connection::open(&dbpath).unwrap();
+        let reader = crate::read_only(&dir.0).unwrap();
+        assert!(reader.is_readonly(rusqlite::MAIN_DB).unwrap());
         reader.execute_batch("BEGIN").unwrap();
         assert_eq!(count(&reader), 3);
         let review = writer.ingest(R2).unwrap().revision_id;
@@ -217,6 +218,12 @@ mod tests {
         let clear = serde_json::to_vec(&clear).unwrap();
         let cleared = writer.ref_cas(&clear).unwrap();
         assert_eq!(cleared, json!({"code":"ok","generation":2,"target":null}));
+
+        // The held reader predates the claim. A new lookup must see the
+        // committed receipt in the WAL even though the ref is already clear.
+        let query = json!({"op":"receipt","store_id":original_id,"caller":"alex","request_id":"A"});
+        let found = Store::read_ref_receipt(&dir.0, &serde_json::to_vec(&query).unwrap()).unwrap();
+        assert_eq!(found["receipt"]["reply"], receipt);
 
         let before = state(&mut writer, &decision);
         let (snapshot, brief, object_brief) = &before;
