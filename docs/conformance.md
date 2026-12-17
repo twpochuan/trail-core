@@ -9,6 +9,7 @@ Use the [M1 contract](m1-contract.md) to implement a reader or writer. The [fixt
 | Event body | `trail-core/event/2-draft` at its original coordinate | The same tag and canonical bytes, including unfamiliar annotations and supported extensions |
 | Exchange envelope | `trail-core/packet/1`, with independently checked body IDs | The same tag, one record per revision in digest order. Local refs and receipts stay with the issuing authority. |
 | SQLite | Current schema 1. Opening a recognized [unversioned WP-01 store](../fixtures/wp-01.sql) migrates it to 1. | Schema 1 only. The CLI cannot write a WP-01 database. |
+| Retained event cuts | `event page` uses a saved local cut. Missing cuts fail explicitly. | `event cut` adds optional membership and boundary tables. Event exchange omits them. |
 | Native package | [Verify the manifest and archive](native-candidate.md) for the selected source commit and host. | The package version follows release selection independently of the wire and SQLite versions. |
 
 The event tag participates in its digest. Reject other event or packet tags with `unsupported_event_format` or `unsupported_packet_format`. An unknown store schema returns `unsupported_store_schema`. A future encoding needs its own examples and explicit support before a writer can use it.
@@ -37,9 +38,10 @@ python3 -B tests/wire_fixtures.py --bin target/debug/trail
 python3 -B tests/store_exchange.py --bin target/debug/trail --group all
 python3 -B tests/exchange_histories.py --bin target/debug/trail --git git
 python3 -B tests/history_reads.py --bin target/debug/trail
+python3 -B tests/event_pages.py --bin target/debug/trail
 ```
 
-The [selected-cut reference](m3-history-reads.md#two-readers-one-correction) checks two full replays against pinned answers, then distinguishes two histories with the same final export. Foundation runs this script separately on all four platforms. Its result is outside the two optional JUnit reports.
+The [selected-cut reference](m3-history-reads.md#two-readers-one-correction) checks two full replays against pinned answers, then distinguishes two histories with the same final export. The [page checks](event-pages.md) exercise separate CLI processes across a write and compare observations at both cuts. Foundation runs both scripts on all four platforms outside the two optional JUnit reports.
 
 The packet group checks atomic rejection of a valid new event mixed with a bad digest, conflicting creation or missing parent. The three-store replay checks reordered and split delivery, duplicate transfers, a fork and merge, an ambiguous alias and a citation resolved only by its exact target. It compares exports, heads, incoming edges, alias matches and brief reports before and after rebuilding indexes. Equal exports do not establish when evidence reached each store.
 
@@ -70,11 +72,11 @@ Follow `requirements[].matches[].input_index` to the check and digest in `inputs
 
 For the first five distinct PRs on the full CI path, record the Git and native CI decision before consulting Keelume. Count each PR once across revisions and retries, including failed deliveries. Record additional findings, false alarms, time to locate gaps, policy upkeep and reruns. Track documentation-only runs separately. If no sampled PR changes relevant tests or fixtures, the sample is inconclusive. Retire reporting if a representative trial shows no net benefit.
 
-## Full exports as a reference for future paging
+## Full exports as a reference for paging
 
 The [late review case](../tests/exchange_histories.py) uses the full [handoff packet](../fixtures/git-handoff/events.json) and the same packet without its review. The earlier digest order is `9758…`, `cefd…`. After the review arrives it is `9758…`, `a562…`, `cefd…`. The maximum stays the same. No event would pass a filter for a digest greater than the previous maximum.
 
-| Case | Executable reference today | Acceptance condition for a future reader |
+| Case | Complete packet reference | Expected behavior across requests |
 |---|---|---|
 | Insert after reading the first item | Taking the second live item would yield the review in place of the decision. Finishing the retained earlier packet yields exactly the source and decision. | A reader finishing the earlier snapshot must deliver both original records without mixing snapshots. |
 | Disconnect and retry | Receiving the first item twice inserts one event and then zero. The retained remainder completes the earlier set. | Resume from an acknowledged position or explicitly request a fresh baseline. Repeating the last delivery must preserve the result. |
@@ -82,7 +84,7 @@ The [late review case](../tests/exchange_histories.py) uses the full [handoff pa
 | Parent prerequisites | [Packet cases](../tests/store_exchange.py) reject a missing parent atomically. Reversed batches with all required parents in the store or batch succeed. | Preserve ancestry across boundaries. A failed admission cannot advance the acknowledged position. |
 | Rebuild | Rebuilding and redelivering the full packet inserts zero events and preserves all three records. | After rebuild, resume only if the saved position still identifies the same snapshot and remainder. Otherwise signal the need for a new baseline. |
 
-The executable cases split retained inputs in memory and use existing import and export operations. There is no paging API, network disconnect simulation or durable position to validate yet. The [M3 plan](m3-history-reads.md) uses these results to check a future reader across separate requests, interrupted updates and divergent restores.
+The original packet reference splits retained inputs in memory. The [fixed read cases](../tests/event_pages.py) also exercise actual CLI pages and saved positions across writes, process restarts, index rebuilds and divergent restores. The [M3 plan](m3-history-reads.md) covers incremental delivery separately.
 
 ## Reproduce the multi-parent cases
 

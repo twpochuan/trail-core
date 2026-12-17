@@ -1,5 +1,6 @@
 """Compare selected event views against independent full replays."""
 import argparse
+import json
 from pathlib import Path
 import tempfile
 
@@ -102,6 +103,8 @@ def intermediate_heads(binary, root):
         assert response(store, "event", "get", *key(start), "--rev", revision(closed)) == closed
         exports.append(store.run("event", "export"))
     assert exports[0] == exports[1]
+    complete = packet(*sorted([start, closed, reopened, unrelated], key=revision))
+    assert canonical(json.loads(exports[0])) == canonical(complete)
 
 
 if __name__ == "__main__":

@@ -91,6 +91,8 @@ Read current heads using `event get ORIGIN ULID`. Add `--rev ID` for an immutabl
 
 **Before sharing a packet**, check that the recipient may see the entire event history, including earlier drafts. Import can change the current heads of an existing object. The receiving application decides which revisions to adopt and how to authenticate the recorded authors.
 
+An agent can keep reading an earlier view after another writer corrects a source. Use [`event cut` and `event page`](docs/event-pages.md) to retain the event set and limit each response by item count and encoded bytes. The same cut supports exact lookups, historical heads and incoming links.
+
 `event export` reads the stored history without recomputing every revision ID. To verify the local history first, run `store check`. If writers may advance between commands, export from an isolated [verified snapshot](docs/recovery.md) to share exactly what was checked. Import validates the packet again at the receiver.
 
 ### Keep local history safe
@@ -101,7 +103,7 @@ Read current heads using `event get ORIGIN ULID`. Add `--rev ID` for an immutabl
 
 **Git cleanup can delete local history.** Preview ignored files with `git clean -ndX`. A cleanup that removes ignored files can delete the entire store, including local refs and receipts. For long-lived data, use `--store` with a directory outside the checkout and keep a complete backup. An event export alone omits local authority state.
 
-New local stores use SQLite WAL. Use `init --journal delete` to select rollback journaling. In WAL mode an open snapshot can postpone checkpoint progress and allow the WAL file to grow. The store API can back up a consistent snapshot to a fresh destination and rebuild its derived indexes from immutable history. A backup includes the local authority, ref generations and receipts.
+New local stores use SQLite WAL. Use `init --journal delete` to select rollback journaling. In WAL mode an open snapshot can postpone checkpoint progress and allow the WAL file to grow. The store API can back up a consistent snapshot to a fresh destination and rebuild its derived indexes from immutable history. A backup includes the local authority, ref generations, receipts and retained event cuts.
 
 Both `init` and ordinary reads check the database version and authority before changing the journal. Unversioned stores from the first implementation migrate on open. For `unsupported_store_schema`, use a compatible version of trail. If a current store is missing its authority, events, refs or receipts, restore a complete backup. Rebuilding the indexes cannot recover those records.
 

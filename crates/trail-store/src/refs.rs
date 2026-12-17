@@ -1,8 +1,9 @@
 use crate::error::StoreError;
 use crate::events;
+use crate::request::{invalid, nonempty, request};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
-use serde_json::{json, Map, Value};
-use trail_model::{parse_json, valid_coordinate, WireError};
+use serde_json::{json, Value};
+use trail_model::valid_coordinate;
 
 const MAX_GENERATION: i64 = 9_007_199_254_740_991;
 
@@ -20,32 +21,6 @@ pub(crate) const SCHEMA: &str = "
         PRIMARY KEY(caller, request_id)
     ) WITHOUT ROWID;
 ";
-
-fn invalid() -> StoreError {
-    StoreError::new("invalid_request", "Invalid control request")
-}
-
-fn request(input: &[u8], op: &str, fields: &[&str]) -> Result<Value, StoreError> {
-    let value = parse_json(input).map_err(|e| match e {
-        WireError::ResourceLimit => StoreError::new("resource_limit", e.to_string()),
-        _ => invalid(),
-    })?;
-    let body = value.as_object().ok_or_else(invalid)?;
-    if body.len() != fields.len()
-        || !fields.iter().all(|key| body.contains_key(*key))
-        || body["op"].as_str() != Some(op)
-    {
-        return Err(invalid());
-    }
-    Ok(value)
-}
-
-fn nonempty<'a>(body: &'a Map<String, Value>, name: &str) -> Result<&'a str, StoreError> {
-    body.get(name)
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(invalid)
-}
 
 pub(crate) fn alias_request(input: &[u8]) -> Result<(String, String), StoreError> {
     let body = request(input, "lookup_alias", &["op", "key", "value"])?;

@@ -1,6 +1,6 @@
 # Verify and recover a local authority
 
-A backup contains committed events, the authority ID, local refs, their generations and accepted CAS requests and replies. It can contain restricted text, past decisions and caller identities. Keep snapshots outside the checkout, under the same access controls as the original store. Preserve the [Git objects and observation inputs](independent-reader.md#capture-the-inputs) separately.
+A backup contains committed events, retained event cuts, the authority ID, local refs, their generations and accepted CAS requests and replies. It can contain restricted text, past decisions and caller identities. Keep snapshots outside the checkout, under the same access controls as the original store. Preserve the [Git objects and observation inputs](independent-reader.md#capture-the-inputs) separately.
 
 ## Take a snapshot and rehearse recovery
 
@@ -25,11 +25,13 @@ The backup result describes the exact snapshot. The preceding check on a live wr
 
 Backup and restore use the same verified copy operation. SQLite reads a consistent snapshot, including committed WAL entries. The copy opens in a temporary file and passes the full check before publication under `trail.sqlite3`. Existing destination databases and journal files are refused. Interruptions can leave private `.backup-*` files. Never promote one manually. Recheck any published copy after an interruption. Confirm the desired journal mode before resuming service.
 
+[Retained event cuts](event-pages.md#storage-and-trust) survive verified backups and index rebuilds. Their membership and boundaries cannot be inferred from the final graph. Compare a saved request against the restored copy before resuming. If its cut is unavailable, preserve the gap and start a fresh read. A packet import into a new authority cannot restore a cursor.
+
 Opening a recognized WP-01 store normally migrates it, including on `store check`. To preserve an original archive, use `store restore` first. The copy operation opens the source read-only and migrates the isolated copy. Unknown schema versions are rejected.
 
 ## Diagnose a failed check
 
-The checker reads one SQLite snapshot. It recomputes canonical bytes and IDs, replays event admission with parent checks in a separate in-memory store, replays accepted requests in generation order and compares replies, local targets and generations. It checks SQLite foreign keys, runs `PRAGMA integrity_check` for physical consistency and compares event metadata, parents, heads, edges, string annotations, anchors and the presence of the named lookup indexes. Memory grows with retained history. Ordinary opens of current stores skip these full checks.
+The checker reads one SQLite snapshot. It recomputes canonical bytes and IDs, replays event admission with parent checks in a separate in-memory store, replays accepted requests in generation order and compares replies, local targets and generations. It checks SQLite foreign keys, runs `PRAGMA integrity_check` for physical consistency and compares event metadata, parents, heads, edges, string annotations, anchors and the presence of the named lookup indexes. Finally it checks the optional capture tables, verifies contiguous membership and recomputes each boundary digest in order. Memory grows with retained history. Ordinary opens of current stores skip these full checks.
 
 If an event disappears, surviving events can still replay successfully. A parent link or an indexed assertion can be the last evidence that the missing revision existed. Before rebuilding lookups or migrating WP-01, the store checks these local references. An unresolved external citation remains valid. Detecting a consistent rollback or the loss of an event with no remaining trace requires an external record.
 
@@ -41,8 +43,8 @@ A failure exits nonzero with a JSON `code` and diagnostic on stderr. A stopped c
 |---|---|
 | `history_inconsistent` | A local reference points to a missing event. Either the history or the reference may be damaged. Stop writes and preserve the original, including journal files. Compare with a trusted backup or external records. Rebuild, migration and verified copies refuse to discard this evidence. |
 | `sqlite_integrity_error` | Isolate the store. Inspect the SQLite diagnostics and compare with a known good backup before deciding how to recover. Do not assume that only a lookup is damaged. |
-| `index_mismatch` | History replay, local references and SQLite checks passed, but a derived lookup differs. Preserve the original, run `trail --store "$LIVE" store rebuild` and reopen with `store check`. Rebuild verifies durable records and references, rebuilds lookups and checks the result within one writer transaction. Success prints `{"code":"ok"}`. |
-| `damaged_history` | Stop writes. Event identity, ancestry, receipt replay or local ref state failed. Recover from a verified snapshot. |
+| `index_mismatch` | Event and receipt replay, local references and SQLite checks passed, but a derived lookup differs. The final cut verification has not run yet. Preserve the original, run `trail --store "$LIVE" store rebuild` and reopen with `store check`. Rebuild verifies durable records and references, rebuilds lookups and checks the result within one writer transaction. Success prints `{"code":"ok"}`. |
+| `damaged_history` | Stop writes. Event identity, ancestry, receipt replay, local ref state or retained cut verification failed. Recover from a verified snapshot. |
 | `store_database` | Verification could not finish. Check the reported stage. Missing authority, events, refs or receipts require a verified backup. |
 | `store_busy`, `store_io`, `store_permission_denied` | Resolve the lock, storage or permission issue before repeating the operation. |
 | `unsupported_store_schema`, `backup_exists` | Use a reader for that version or choose a fresh destination respectively. |

@@ -2,7 +2,7 @@
 
 trail-core preserves immutable revisions, exchanges them across stores and lets a named authority publish a decision through a ref. The first client, `trail brief`, follows a decision back to a Git file and the review of that exact decision.
 
-**Next up is [M3 bounded reading](docs/m3-history-reads.md).** An agent needs to finish reading the same history after another writer adds evidence. A second reader needs to discover what changed without starting over. The [reference cases](tests/history_reads.py) establish the answers using complete event packets.
+**[Fixed reads](docs/event-pages.md) are available. Next up is M3 incremental recovery.** An agent can finish reading the same history after another writer adds evidence. A second reader needs to discover what changed without starting over. The [reference cases](tests/history_reads.py) establish the answers using complete event packets.
 
 ## M1 - The minimum contract
 
@@ -41,7 +41,7 @@ Alex records a decision about a file. Blair reviews that revision. From Alex's c
 
 ## M3 - Read a stable history and catch up
 
-**M3-A has a replayable reference and M3-D has initial measurements.** The first contract covers the complete event set at selected local cuts. A reader can recover an earlier edition by its exact coordinate. Applications determine what each agent may see, what it received and how it responds to a correction.
+**M3-A and M3-B have executable checks. M3-D has initial measurements.** The first contract covers the complete event set at selected local cuts. A reader can recover an earlier edition by its exact coordinate. Applications determine what each agent may see, what it received and how it responds to a correction.
 
 | Priority | Work | Acceptance |
 |---|---|---|

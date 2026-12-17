@@ -1,5 +1,5 @@
 //! Replay durable records without consulting the source store's lookup tables.
-use crate::{error::StoreError, events, projections, refs, schema};
+use crate::{cuts, error::StoreError, events, projections, refs, schema};
 use rusqlite::{Connection, Transaction};
 use serde_json::{json, Value};
 use trail_model::{decode_event, parse_json};
@@ -112,6 +112,7 @@ pub(crate) fn verify(db: &Transaction<'_>, rebuild: bool) -> Result<Value, Store
     }
     check_sqlite(db)?;
     check_lookups(db, &replay)?;
+    cuts::verify(db, &store_id)?;
     Ok(json!({"code":"ok","store_id":store_id,"events":events,"refs":refs,"receipts":receipts}))
 }
 

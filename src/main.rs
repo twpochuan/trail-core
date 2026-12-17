@@ -125,6 +125,15 @@ fn run(args: Options, output: &mut impl Write) -> Result<(), Failure> {
             writeln!(output, "{}", serde_json::json!({"inserted": count}))?;
         }
         Command::Export => writeln!(output, "{}", Store::open(&args.store)?.export_packet()?)?,
+        Command::Cut => writeln!(output, "{}", Store::open(&args.store)?.event_cut()?)?,
+        Command::Page(file) => {
+            let request = input::read_input(&file)?;
+            writeln!(
+                output,
+                "{}",
+                Store::open(&args.store)?.event_page(&request)?
+            )?;
+        }
         Command::Heads(origin, object) => writeln!(
             output,
             "{}",

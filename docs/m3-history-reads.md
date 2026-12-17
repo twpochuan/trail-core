@@ -1,6 +1,6 @@
 # M3 plan for stable reads and incremental updates
 
-The [roadmap](../ROADMAP.md#m3---read-a-stable-history-and-catch-up) prioritizes a reader that can finish an earlier view, then catch up to a later one. The reference cases below run today with complete packets. Paging, continuation and change discovery are the next steps.
+The [roadmap](../ROADMAP.md#m3---read-a-stable-history-and-catch-up) prioritizes a reader that can finish an earlier view, then catch up to a later one. The [fixed read](event-pages.md) now runs across separate requests. The complete packet references below provide independent checks. Change discovery follows next.
 
 ## History coverage
 
@@ -24,11 +24,11 @@ For a self-contained test, start with three records. Store E1 and two question r
 | Catch up to the new view B | Find the added question and E2. Open E1 by its exact coordinate and still read eight successes. | E2 is now the source head. E1 still has two direct citations and E2 has none. |
 | Interrupt, retry and rebuild | Repeat the last delivery after losing its acknowledgement. Compare with a full read at B. | Rebuild from the retained inputs at B. Compare heads, exact links and unresolved targets with the incrementally updated index. |
 
-Repeat with a decision and a late review using the [recorded handoff](conformance.md#full-exports-as-a-reference-for-future-paging). The review sorts before the previous maximum digest. A larger digest cannot serve as a test for a later arrival. An application decides whether to reopen the investigation or reconsider a decision. Only recorded links support this lookup. A reference buried in prose can escape it.
+Repeat with a decision and a late review using the [recorded handoff](conformance.md#full-exports-as-a-reference-for-paging). The review sorts before the previous maximum digest. A larger digest cannot serve as a test for a later arrival. An application decides whether to reopen the investigation or reconsider a decision. Only recorded links support this lookup. A reference buried in prose can escape it.
 
 Run `python3 -B tests/history_reads.py --bin target/debug/trail` after a locked build. Import [the initial packet](../fixtures/history-reads/initial.json) and [the correction](../fixtures/history-reads/correction.json) as separate transactions. Compare both cuts against the [pinned answers](../fixtures/history-reads/expected.json) and separate full replays. Both additions sort below the previous maximum digest. The [second exercise](admission-order.md#same-revisions-different-commits) demonstrates why a matching final export cannot prove which intermediate heads were visible.
 
-## Proposed guarantees
+## Read guarantees and recovery criteria
 
 A **cut** identifies a complete state within one retained local history. An object revision identifies immutable content. The same revision can be present at one cut and absent at another. The Git comparison selected by `trail brief --at` is independent of both.
 
@@ -46,6 +46,8 @@ The [closure and reopening case](admission-order.md#same-revisions-different-com
 At one cut, distinguish the records present, the subset a caller may access, the exact inputs actually delivered and the conclusion an agent records. An agent can cite an old notice and a newer forecast together. Moving the whole store back to an earlier cut would lose the forecast. Use explicit observations and pins where those distinctions matter. [X8 and X10](cross-application.md#candidate-cases-for-m3) test mixed observations and late reports.
 
 ### Finish a fixed read
+
+The [page contract](event-pages.md#request-and-response) covers these cases for the whole-store visibility scope. Run the [CLI checks](../tests/event_pages.py) across process boundaries.
 
 - Keep the query and ordering fixed across pages. Use the same cut and visibility scope for the corresponding detail reads. Recheck access on resumption. A saved position grants no access. If the original read can no longer be served safely, stop and require a fresh read.
 - Bound the number of results and the encoded bytes of a successful page, including continuation metadata. Distinguish complete, more available and a single indivisible item over budget. Let a caller retry that item without silently skipping it or looping on an empty page. Test multibyte text, an exact fit, an empty result and a final partial page.

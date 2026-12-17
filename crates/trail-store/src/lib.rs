@@ -1,12 +1,15 @@
 #![forbid(unsafe_code)]
 
+mod cuts;
 mod error;
 mod events;
 mod integrity;
+mod pages;
 mod projections;
 mod queries;
 mod recovery;
 mod refs;
+mod request;
 mod schema;
 
 pub use error::StoreError;
@@ -113,6 +116,17 @@ impl Store {
 
     pub fn export_packet(&self) -> Result<Value, StoreError> {
         events::export_packet(&self.connection)
+    }
+
+    /// Retain the committed event set for later requests. No event bodies are copied.
+    pub fn event_cut(&mut self) -> Result<Value, StoreError> {
+        cuts::capture(&mut self.connection, &self.store_id)
+    }
+
+    /// Read a count- and byte-bounded page at a retained cut. The byte limit
+    /// includes the LF after the compact JSON response.
+    pub fn event_page(&mut self, request: &[u8]) -> Result<Value, StoreError> {
+        pages::read(&mut self.connection, request)
     }
 
     pub fn heads(&self, origin: &str, object: &str) -> Result<Value, StoreError> {
@@ -272,6 +286,15 @@ mod tests {
             key,
             writer.ingest(&serde_json::to_vec(&event).unwrap()).unwrap()
         );
+        let cut = writer.event_cut().unwrap();
+        let req = json!({"op":"page","cut":cut["cut"],"query":{"exact":key},
+            "after":null,"limit":1,"max_bytes":4096});
+        let page = writer
+            .event_page(&serde_json::to_vec(&req).unwrap())
+            .unwrap();
+        assert_eq!(page["items"][0]["body"], event);
+        assert_eq!(page["items"][0]["current"], true);
+        assert_eq!(page["next"], Value::Null);
         let packet = writer.export_packet().unwrap();
         assert_eq!(packet["events"][0]["body"], event);
         let mut receiver = store();
