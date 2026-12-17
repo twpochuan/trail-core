@@ -40,7 +40,7 @@ def trial(binary, root, data, limit, max_bytes):
         raw = run(label, source, "event", "page", path)
         row = json.loads(raw)
         assert row["cut"] == cut and len(raw) <= max_bytes and len(row["items"]) <= limit
-        assert row["next"] is None or row["items"]
+        assert row["next"] is None or (row["items"] and isinstance(row["next"], str) and row["next"])
         return row
 
     for store in (source, peer, full):
@@ -104,21 +104,26 @@ def trial(binary, root, data, limit, max_bytes):
     receive("retry", peer, staged, 0)
     assert run("after_retry", peer, "event", "export") == exported
     target = coordinate(initial[0])
-    exact = read("exact", a["cut"], {"exact": target})["items"]
-    assert canonical(exact) == canonical([
-        {"body": initial[0], "revision_id": target["revision_id"], "current": True}])
-    assert read("later", b["cut"], {"exact": target})["items"] == [{**exact[0], "current": False}]
-    assert read("first", a["cut"], "all")["items"]
-    assert read("missing", a["cut"], {"kind": "example/missing"})["items"] == []
-    incoming = read("incoming", a["cut"], {"incoming": target})
-    links = incoming["items"]
-    matches = [event for event in initial if any(edge["to"] == target for edge in event["edges"])]
-    assert bool(links) == bool(matches)
-    assert (incoming["next"] is None) == (len(links) == len(matches))
-    assert [row["body"] for row in links] == sorted(matches, key=revision)[:len(links)]
-    assert all(row["revision_id"] == revision(row["body"]) for row in links)
     parents = {p for event in initial for p in event["parents"]}
-    assert all(row["current"] is (row["revision_id"] not in parents) for row in links)
+
+    def check_first(label, query, records):
+        result = read(label, a["cut"], query)
+        count = len(result["items"])
+        assert bool(count) == bool(records)
+        assert (result["next"] is None) == (count == len(records))
+        expected = [{"revision_id": revision(body), "body": body, "current": revision(body) not in parents}
+                    for body in sorted(records, key=revision)[:count]]
+        assert canonical(result["items"]) == canonical(expected)
+        return count
+
+    check_first("exact", {"exact": target}, [initial[0]])
+    later = read("later", b["cut"], {"exact": target})
+    assert later["next"] is None and canonical(later["items"]) == canonical([
+        {"body": initial[0], "revision_id": target["revision_id"], "current": False}])
+    first = check_first("first", "all", initial)
+    check_first("missing", {"kind": "example/missing"}, [])
+    matches = [event for event in initial if any(edge["to"] == target for edge in event["edges"])]
+    links = check_first("incoming", {"incoming": target}, matches)
     assert run_json("check", source, "store", "check")["events"] == b["events"]
     run("backup", source, "store", "backup", root / "backup")
     run("restore", root / "backup", "store", "restore", root / "restored")
@@ -126,7 +131,8 @@ def trial(binary, root, data, limit, max_bytes):
     for store in (source, root / "restored"):
         assert run("verify_" + store.name, store, "event", "export") == exported
         assert run_json("cut_" + store.name, store, "event", "cut") == b
-    return dict(operations=stats, disk_bytes=disk, matches=len(matches), incoming_returned=len(links),
+    return dict(operations=stats, disk_bytes=disk, matches=len(matches),
+                first_returned=first, incoming_returned=links,
                 events=[a["events"], len(update)], pages=len(pages), packet_bytes=staged.stat().st_size,
                 response_bytes=sum(page["stdout_bytes"] for page in pages),
                 page_ms=round(sum(page["ms"] for page in pages), 3),
