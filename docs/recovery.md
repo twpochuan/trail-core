@@ -21,7 +21,7 @@ Check the exit status after each step. A successful check, backup or restore pri
 {"code":"ok","store_id":"11111111-1111-4111-8111-111111111111","events":4,"refs":1,"receipts":2}
 ```
 
-The backup result describes the exact snapshot. The preceding check on a live writer may describe an earlier state. Compare the snapshot and isolated reports, the event export, expected heads and ref targets against retained records. Keep the snapshot sealed. With publication stopped, replay known accepted requests only on the isolated copy and compare the replies and unchanged ref state. An unknown request can perform a new write.
+The backup result describes the exact snapshot. The preceding check on a live writer may describe an earlier state. Compare the snapshot and isolated reports, the event export, expected heads and ref targets against retained records. Keep the snapshot sealed. Inspect accepted requests on the isolated copy using [receipt lookup](#inspect-a-lost-cas-reply). Compare the original intents and replies with retained records. An unknown CAS request can perform a new write.
 
 Backup and restore use the same verified copy operation. SQLite reads a consistent snapshot, including committed WAL entries. The copy opens in a temporary file and passes the full check before publication under `trail.sqlite3`. Existing destination databases and journal files are refused. Interruptions can leave private `.backup-*` files. Never promote one manually. Recheck any published copy after an interruption. Confirm the desired journal mode before resuming service.
 
@@ -55,6 +55,49 @@ The snapshot retains the same authority. If generation 1 was backed up and the l
 
 Run the [CLI rehearsal](../tests/recovery.py) with `python3 -B tests/recovery.py --bin target/debug/trail`. The [Rust cases](../crates/trail-store/src/recovery.rs) additionally compare both brief projections and older review receipts under an active WAL reader.
 
+## Inspect a lost CAS reply
+
+Use `trail --store DIR ref receipt FILE` (or `-` for standard input) or `Store::read_ref_receipt(dir, request_bytes)` when the caller may inspect local records but should not issue another write. Save the expected authority ID with the original request. Obtain it from a trusted `store check` report or `Store::store_id()` before sending the CAS. A reopened path can point to another authority.
+
+The request uses the [control JSON profile](m1-contract.md) with exactly four fields. Supply the authority's lowercase UUID in `store_id` and the original nonempty strings in `caller` and `request_id`.
+
+```json
+{"op":"receipt","store_id":"11111111-1111-4111-8111-111111111111","caller":"alex","request_id":"A"}
+```
+
+A successful lookup returns the code `ok`, the three identifiers and a `receipt` field. Check the result before taking action.
+
+- An object contains the accepted CAS request in `intent` and its original result in `reply`. Compare the entire intent with the saved request. The caller and request ID pair applies across all keys at this authority. Use `ref get` for the present value.
+- `null` means no accepted receipt was visible in this snapshot. A rejected, unsubmitted or still pending request can have the same result. A restored copy can also predate acceptance. Check other retained records before deciding whether to retry.
+- A different authority returns `authority_mismatch`. Invalid fields return `invalid_request` on a valid store. The decoder can also report `resource_limit`. Database errors and unsupported schemas leave the answer unknown.
+
+The lookup opens a read-only SQLite connection, checks the authority and reads one receipt in a single transaction. It never attempts CAS or migrates an unversioned database. On WAL stores SQLite can still use shared-memory and journal files. Ordinary inspection assumes an intact store. Run a full check on the current schema if integrity is in doubt. The authority ID cannot distinguish divergent restores. Caller names do not authenticate users. Restrict access to the entire store, including prior intents and targets.
+
+Try this with jq in a disposable store. The first lookup finds no acceptance even though the target is present. After losing the reply and clearing the ref, the second lookup still returns generation 1.
+
+```sh
+(
+set -eu
+work=$(mktemp -d)
+trail() { target/debug/trail --store "$work/store" "$@"; }
+trail init
+claim=fixtures/event-2-draft/cas/claim.json
+trail store check > "$work/authority"
+jq --slurpfile db "$work/authority" '{op:"receipt",store_id:$db[0].store_id,caller,request_id}' \
+  "$claim" > "$work/query"
+trail event ingest fixtures/event-2-draft/valid/D1.json
+trail ref receipt "$work/query" | jq -e 'has("receipt") and .receipt == null'
+trail ref cas "$claim" > /dev/null
+jq '.request_id="B" | .expected_generation=1 | .target=null' "$claim" > "$work/clear"
+trail ref cas "$work/clear"
+trail ref receipt "$work/query" | jq -e --slurpfile claim "$claim" \
+  '.receipt.intent == $claim[0] and .receipt.reply.generation == 1'
+trail ref get refs/work/restore | jq -e '.generation == 2 and .target == null'
+)
+```
+
+Run `python3 -B tests/store_exchange.py --bin target/debug/trail --group receipt` for both journal modes. The tests include a rejected request that could now succeed and inspection while another connection holds a writer reservation.
+
 ## Retry a write after losing the reply
 
 Save the complete request durably **before** sending it. Record which local authority received it. A timeout or a broken output pipe can follow a commit. Treat an unknown outcome separately from an explicit rejection. Stop on integrity errors and follow the recovery procedure above.
@@ -65,7 +108,7 @@ Save the complete request durably **before** sending it. Record which local auth
 |---|---|---|---|
 | `event ingest` | Save the coordinate. | Correct an invalid body or supply missing parents. Investigate a conflicting creation. | Resend the exact body including the original object key. Compare the returned coordinate and read the exact revision. |
 | `event import` | Record the inserted count. | A rejected packet admits no new members. Fix the cause before resubmission. | Resend the saved packet. Only missing members are inserted. Zero on retry cannot tell you how many the first delivery inserted. |
-| `ref cas` | Save the request and receipt. | On `generation_conflict`, read the current ref and reassess. On `request_id_conflict`, recover the original intent. | Repeat the same caller, request ID and entire intent at the same authority. An accepted request returns its original receipt even after another write. Use `ref get` for the present value. |
+| `ref cas` | Save the request and receipt. | On `generation_conflict`, read the current ref and reassess. On `request_id_conflict`, recover the original intent. | Use [receipt lookup](#inspect-a-lost-cas-reply) to check acceptance. Only retry the same caller, ID and intent at the same authority if a first write would still be appropriate. Use `ref get` for the present value. |
 | `brief source`, `decide`, `review` | Save the coordinate and exact body. | Correct the rejected input and check the intended parent and pins. | Without a parent, each creation allocates a new key. Reconcile with retained records before trying again. A revision needs the same exact parent and identical inputs, including fixed Git commits for a source. |
 
 For automatic creation retries, prepare a full event with a stable object key. Identical text can describe separate observations. Never infer identity from text. Try the following from the checkout with a built CLI in a disposable directory.

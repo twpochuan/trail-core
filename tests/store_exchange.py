@@ -253,6 +253,70 @@ def check_cas(binary, root):
         assert not db.execute("SELECT name FROM sqlite_schema WHERE name='refs'").fetchone()
 
 
+def check_receipt(binary, root):
+    claim = json.loads((FIXTURES / "cas/claim.json").read_bytes())
+    for mode in ("wal", "delete"):
+        store = root / mode
+        client = Client(binary, store)
+        client.run("init", "--journal", mode)
+        authority = response(client, "store", "check")["store_id"]
+        req = dict(op="receipt", store_id=authority, caller=claim["caller"], request_id=claim["request_id"])
+
+        def lookup(expected, reader=client, **changes):
+            query = {**req, **changes}
+            result = response(reader, "ref", "receipt", "-", body=query)
+            assert canonical(result) == canonical({
+                "code": "ok", **{k: query[k] for k in ("store_id", "caller", "request_id")},
+                "receipt": expected})
+
+        missing = root / "absent"
+        assert not Client(binary, missing).run("ref", "receipt", "-", data=canonical(req), error="store_io")
+        assert not missing.exists()
+        lookup(None)
+        refuse(client, claim, "target_not_found")
+        client.ingest(fixture("D1"))
+        # A new CAS would now succeed. Looking for a reply cannot attempt it,
+        # even while another process holds the writer reservation.
+        with closing(sqlite3.connect(store / "trail.sqlite3")) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            lookup(None)
+        assert response(client, "store", "check")["receipts"] == 0
+        assert response(client, "ref", "get", claim["ref_key"])["generation"] == 0
+        backup = root / f"{mode}-earlier"
+        client.run("store", "backup", backup)
+        subprocess.run([*client.command, "ref", "cas", "-"], input=canonical(claim),
+                       stdout=subprocess.DEVNULL, check=True)
+        original = {"intent": claim, "reply": {"code": "ok", "generation": 1, "target": claim["target"]}}
+        with closing(sqlite3.connect(store / "trail.sqlite3")) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            writer.execute("DELETE FROM ref_receipts")
+            lookup(original)
+            writer.rollback()
+        lookup(None, Client(binary, backup))
+        lookup(None, caller="other")
+        lookup(None, request_id="unknown")
+        clear = {**claim, "caller": "other", "expected_generation": 1, "target": None}
+        cleared = accept(client, clear, 2)
+        client.run("store", "rebuild")
+        lookup(original)
+        lookup({"intent": clear, "reply": cleared}, caller="other")
+        peer = init(binary, root / f"{mode}-peer")
+        assert not peer.run("ref", "receipt", "-", data=canonical(req), error="authority_mismatch")
+        duplicate = b'{"caller":"alex",' + canonical(req)[1:]
+        assert not client.run("ref", "receipt", "-", data=duplicate, error="invalid_request")
+        for bad in ({**req, "caller": ""}, {**req, "request_id": 1}, {**req, "store_id": "invalid"},
+                    {**req, "target": None}, claim):
+            assert not client.run("ref", "receipt", "-", data=canonical(bad), error="invalid_request")
+        assert response(client, "ref", "get", claim["ref_key"]) == cleared
+        assert response(client, "store", "check")["receipts"] == 2
+
+        # A current schema with missing authoritative data is not an empty result.
+        with closing(sqlite3.connect(backup / "trail.sqlite3")) as damaged:
+            damaged.execute("DROP TABLE refs")
+        assert not Client(binary, backup).run("ref", "receipt", "-", data=canonical(req),
+                                              error="store_database")
+
+
 def check_schema(binary, root):
     path = root / "trail.sqlite3"
     client = Client(binary, root)
@@ -261,16 +325,20 @@ def check_schema(binary, root):
     before = path.read_bytes()
     client.run("init", "--journal", "wal", error="unsupported_store_schema")
     client.run("event", "export", error="unsupported_store_schema")
+    request = dict(op="receipt", store_id=fixture("D1")["object"]["origin_store_id"], caller="alex", request_id="A")
+    client.run("ref", "receipt", "-", data=canonical(request), error="unsupported_store_schema")
     assert path.read_bytes() == before
 
 
 if __name__ == "__main__":
     checks = {"packet": check_packet, "queries": check_queries, "retry": check_retry,
-              "cas": check_cas, "schema": check_schema}
+              "cas": check_cas, "receipt": check_receipt, "schema": check_schema}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, required=True)
     parser.add_argument("--group", choices=["all", *checks], default="all")
     args = parser.parse_args()
+    if not __debug__:
+        raise SystemExit("Python assertions are required")
     binary = args.bin.resolve(strict=True)
     for name, check in checks.items():
         if args.group in ("all", name):

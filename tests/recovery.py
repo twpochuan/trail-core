@@ -7,7 +7,7 @@ import sqlite3
 from tempfile import TemporaryDirectory
 
 from store_exchange import coordinate, fixture, packet, response
-from wire_fixtures import Client, FIXTURES, ROOT, revision
+from wire_fixtures import Client, FIXTURES, ROOT, canonical, revision
 
 
 def refuse_leaf_loss(client, path, dest):
@@ -78,6 +78,10 @@ def exercise(binary, root, mode):
     assert response(copy, "ref", "cas", "-", body=alternate) == moved
     assert response(copy, "ref", "get", key) == moved
     assert response(live, "ref", "get", key) == {"code": "ok", "generation": 2, "target": None}
+    query = dict(op="receipt", store_id=snapshot["store_id"], caller=clear["caller"],
+                 request_id=clear["request_id"])
+    assert response(live, "ref", "receipt", "-", body=query)["receipt"]["intent"] == clear
+    assert response(copy, "ref", "receipt", "-", body=query)["receipt"] is None
     for writer in (live, copy):
         assert response(writer, "store", "check") == {**snapshot, "receipts": 2}
         assert response(writer, "ref", "cas", "-", body=claim) == receipt
@@ -117,6 +121,9 @@ def legacy(binary, root):
         db.commit()
     client = Client(binary, root)
     original = path.read_bytes()
+    query = canonical({"op": "receipt", "store_id": authority, "caller": "alex", "request_id": "A"})
+    client.run("ref", "receipt", "-", data=query, error="unsupported_store_schema")
+    assert path.read_bytes() == original
     assert response(client, "store", "restore", root / "new")["store_id"] == authority
     assert path.read_bytes() == original
     refuse_leaf_loss(client, path, root / "legacy-loss")
@@ -131,6 +138,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, required=True)
     binary = parser.parse_args().bin.resolve(strict=True)
+    if not __debug__:
+        raise SystemExit("Python assertions are required")
     with TemporaryDirectory() as temp:
         for journal in ("wal", "delete"):
             exercise(binary, Path(temp) / journal, journal)

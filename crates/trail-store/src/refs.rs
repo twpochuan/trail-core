@@ -68,6 +68,44 @@ pub(crate) fn get(connection: &Connection, key: &str) -> Result<Value, StoreErro
     Ok(json!({"code":"ok","generation":generation,"target":target}))
 }
 
+fn recorded(
+    db: &Connection,
+    caller: &str,
+    id: &str,
+) -> Result<Option<(String, String)>, StoreError> {
+    db.query_row(
+        "SELECT intent, reply FROM ref_receipts WHERE caller = ?1 AND request_id = ?2",
+        params![caller, id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .optional()
+    .map_err(StoreError::sqlite)
+}
+
+pub(crate) fn receipt(db: &Connection, authority: &str, raw: &[u8]) -> Result<Value, StoreError> {
+    let value = request(raw, "receipt", &["op", "store_id", "caller", "request_id"])?;
+    let body = value.as_object().ok_or_else(invalid)?;
+    let store = nonempty(body, "store_id")?;
+    let caller = nonempty(body, "caller")?;
+    let id = nonempty(body, "request_id")?;
+    if !trail_model::is_uuid(store) {
+        return Err(invalid());
+    }
+    if store != authority {
+        return Err(StoreError::new(
+            "authority_mismatch",
+            "The selected authority differs from the request",
+        ));
+    }
+    let receipt = match recorded(db, caller, id)? {
+        Some((intent, reply)) => {
+            json!({"intent":decode_stored(&intent)?,"reply":decode_stored(&reply)?})
+        }
+        None => Value::Null,
+    };
+    Ok(json!({"code":"ok","store_id":authority,"caller":caller,"request_id":id,"receipt":receipt}))
+}
+
 pub(crate) fn cas(connection: &mut Connection, raw: &[u8]) -> Result<Value, StoreError> {
     let value = request(
         raw,
@@ -98,15 +136,7 @@ pub(crate) fn cas(connection: &mut Connection, raw: &[u8]) -> Result<Value, Stor
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(StoreError::sqlite)?;
-    let receipt: Option<(String, String)> = tx
-        .query_row(
-            "SELECT intent, reply FROM ref_receipts WHERE caller = ?1 AND request_id = ?2",
-            params![caller, id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-        .map_err(StoreError::sqlite)?;
-    if let Some((stored_intent, reply)) = receipt {
+    if let Some((stored_intent, reply)) = recorded(&tx, caller, id)? {
         if intent != stored_intent {
             return Err(StoreError::new(
                 "request_id_conflict",

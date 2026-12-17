@@ -87,7 +87,7 @@ target/debug/trail --store "$demo/second" ref cas fixtures/event-2-draft/cas/cla
 target/debug/trail --store "$demo/second" ref get refs/work/restore
 ```
 
-Read current heads using `event get ORIGIN ULID`. Add `--rev ID` for an immutable read. Use `event incoming ORIGIN ULID --rev ID` for incoming edges and `alias lookup FILE` for an exact string-annotation match on any head. Ref CAS and alias lookup accept the JSON requests in the [wire contract](docs/m1-contract.md). A stored request receipt can be replayed after clearing or reclaiming the ref.
+Read current heads using `event get ORIGIN ULID`. Add `--rev ID` for an immutable read. Use `event incoming ORIGIN ULID --rev ID` for incoming edges and `alias lookup FILE` for an exact string-annotation match on any head. Ref CAS and alias lookup accept the JSON requests in the [wire contract](docs/m1-contract.md). After a lost reply, use [`ref receipt FILE`](docs/recovery.md#inspect-a-lost-cas-reply) to inspect the accepted request and its original reply without attempting another write. A cleared or reclaimed ref can have a different value today.
 
 **Before sharing a packet**, check that the recipient may see the entire event history, including earlier drafts. Import can change the current heads of an existing object. The receiving application decides which revisions to adopt and how to authenticate the recorded authors.
 
