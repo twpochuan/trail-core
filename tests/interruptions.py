@@ -44,7 +44,7 @@ def during_write(client, path, *words):
 
 def interrupt_wal(client, path, words):
     # Start with an empty WAL. Allow one complete frame and terminate this
-    # writer on the next write. All four operations touch multiple pages.
+    # writer on the next write. Each tested operation touches multiple pages.
     with closing(sqlite3.connect(path)) as reader:
         assert reader.execute("PRAGMA journal_mode").fetchone() == ("wal",)
         assert reader.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0)
@@ -177,11 +177,38 @@ def run(binary, root):
     assert response(client, "store", "backup", root / "retry") == response(client, "store", "check")
 
 
+def interrupted_cuts(binary, root, journal):
+    client = Client(binary, root)
+    client.run("init", "--journal", journal)
+    path = root / "trail.sqlite3"
+
+    def retained():
+        with closing(sqlite3.connect(path)) as db:
+            tables = db.execute("SELECT name FROM sqlite_schema WHERE name IN ('read_members','read_cuts')")
+            return {name: db.execute(f"SELECT * FROM {name} ORDER BY 1").fetchall() for name, in tables}
+
+    for count, name in enumerate(("S1", "D1"), 1):
+        client.ingest(fixture(name))
+        before = retained()
+        if journal == "wal":
+            interrupt_wal(client, path, ("event", "cut"))
+        else:
+            during_write(client, path, "event", "cut")
+        assert retained() == before
+        cut = response(client, "event", "cut")
+        assert cut["events"] == count and response(client, "event", "cut") == cut
+        assert response(client, "store", "check")["events"] == count
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", required=True, type=Path)
     args = parser.parse_args()
+    if not __debug__:
+        raise SystemExit("Python assertions are required")
     with TemporaryDirectory(prefix="trail-interrupt-") as folder:
+        for journal in ("wal", "delete"):
+            interrupted_cuts(args.bin.resolve(strict=True), Path(folder) / f"cuts-{journal}", journal)
         wal_retries(args.bin.resolve(strict=True), Path(folder) / "wal")
         run(args.bin.resolve(strict=True), Path(folder))
     print("PASS WAL and rollback interruptions, lost replies, rebuild and failed snapshots")

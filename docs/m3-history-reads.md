@@ -1,6 +1,6 @@
 # M3 plan for stable reads and incremental updates
 
-The [roadmap](../ROADMAP.md#m3---read-a-stable-history-and-catch-up) prioritizes a reader that can finish an earlier view, then catch up to a later one. The [fixed read](event-pages.md) now runs across separate requests. The complete packet references below provide independent checks. Change discovery follows next.
+The [roadmap](../ROADMAP.md#m3---read-a-stable-history-and-catch-up) prioritizes a reader that can finish an earlier view, then catch up to a later one. The [fixed read and catch-up example](event-pages.md) runs across separate requests. The complete packet references below provide independent checks.
 
 ## History coverage
 
@@ -54,6 +54,8 @@ The [page contract](event-pages.md#request-and-response) covers these cases for 
 - At the earlier cut, keep a missing citation target unresolved even after it arrives. Preserve both heads of a fork even after a merge. Compare incoming links and their head status with a full replay **at that cut**. Report an unavailable cut separately from an object absent at a valid cut.
 
 ### Catch up and resume
+
+The [interval query](event-pages.md#catch-up-after-a-completed-read) uses the same page limits. The [reference consumer](../tests/event_changes.py) saves the upper cut after one atomic import. It stages the whole interval in memory for a private replica. It can replay an accepted interval if its checkpoint still describes the earlier state.
 
 Start after the completed cut A and cover changes through a chosen upper cut B, including B. Apply the same count and byte limits to the change pages. Add a later write during traversal and verify that it appears only in the next interval. Retain enough information for a reader to recover changed records at the promised cut. A notification alone cannot recover missed changes.
 

@@ -34,14 +34,14 @@ fn cursor(scope: &Sha256, position: i64) -> String {
     format!("{position}.{hash:x}")
 }
 
-fn resume(scope: &Sha256, after: &Value, end: i64) -> Result<i64, StoreError> {
+fn resume(scope: &Sha256, after: &Value, (start, end): (i64, i64)) -> Result<i64, StoreError> {
     if after.is_null() {
-        return Ok(0);
+        return Ok(start);
     }
     let text = after.as_str().ok_or_else(invalid)?;
     text.split_once('.')
         .and_then(|(s, _)| s.parse::<i64>().ok())
-        .filter(|p| *p > 0 && *p <= end && cursor(scope, *p) == text)
+        .filter(|p| *p > start && *p <= end && cursor(scope, *p) == text)
         .ok_or_else(|| {
             StoreError::new(
                 "invalid_cursor",
@@ -53,7 +53,11 @@ fn resume(scope: &Sha256, after: &Value, end: i64) -> Result<i64, StoreError> {
 // A full traversal follows first capture and digest order. The two indexed
 // selections use digest order to seek in by_object and edges_to directly.
 fn selection(query: &Value) -> Result<(&'static str, Vec<&str>), StoreError> {
-    if query == "all" {
+    if query == "all"
+        || query
+            .as_object()
+            .is_some_and(|q| q.len() == 1 && q.contains_key("since"))
+    {
         return Ok((
             "SELECT position, revision_id FROM read_members
                 WHERE position>?1 AND position<=?2 ORDER BY position",
@@ -108,14 +112,20 @@ pub(crate) fn read(db: &mut Connection, raw: &[u8]) -> Result<Value, StoreError>
     let budget = positive(&request["max_bytes"])?;
     let query = &request["query"];
     let (sql, values) = selection(query)?;
+    let since = query
+        .get("since")
+        .map(|v| v.as_str().filter(|s| !s.is_empty()).ok_or_else(invalid))
+        .transpose()?;
     let tx = db.transaction().map_err(StoreError::sqlite)?;
-    let end = cuts::boundary(&tx, cut)?;
+    let (lower, end) = cuts::interval(&tx, since, cut)?;
     let scope = Sha256::new()
         .chain_update(b"trail-core/page/1\0")
         .chain_update(cut)
         .chain_update(query.to_string());
-    let start = resume(&scope, &request["after"], end)?;
-    cuts::check_position(&tx, start)?;
+    let start = resume(&scope, &request["after"], (lower, end))?;
+    if start != lower {
+        cuts::check_position(&tx, start)?;
+    }
     let mut scan = tx.prepare_cached(sql).map_err(StoreError::sqlite)?;
     let mut args: Vec<&dyn ToSql> = vec![&start, &end];
     args.extend(values.iter().map(|s| s as &dyn ToSql));
@@ -141,7 +151,7 @@ pub(crate) fn read(db: &mut Connection, raw: &[u8]) -> Result<Value, StoreError>
     let mut previous = start;
     let mut advance = || {
         let row = matches.next().transpose().map_err(StoreError::sqlite)?;
-        if query == "all" {
+        if query == "all" || since.is_some() {
             match &row {
                 Some((pos, _)) if *pos == previous + 1 => previous = *pos,
                 None if previous == end => {}

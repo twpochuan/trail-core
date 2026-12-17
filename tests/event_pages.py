@@ -210,11 +210,24 @@ def damaged_capture(binary, root):
     cut = capture(client, 4)
     first = page(client, request(cut))
     second = page(client, request(cut, after=first["next"]))
+    filtered = {"object": fixture("R1")["object"]}
+    reviews = page(client, request(cut, filtered))
+    assert reviews["next"]
     with closing(sqlite3.connect(path / "trail.sqlite3")) as db:
         db.execute("UPDATE read_cuts SET token='damaged'")
         db.commit()
         client.run("store", "check", error="damaged_history")
         db.execute("UPDATE read_cuts SET token=?", (cut,))
+        # A filter can skip an unrelated row. Check the boundary and the
+        # exact seek position independently of contiguous traversal.
+        resume_id = reviews["items"][0]["revision_id"]
+        for match, value, after in (("position", 4, None), ("revision_id", resume_id, reviews["next"])):
+            member = db.execute(f"SELECT position,revision_id FROM read_members WHERE {match}=?",
+                                (value,)).fetchone()
+            db.execute("DELETE FROM read_members WHERE position=?", (member[0],))
+            db.commit()
+            page(client, request(cut, filtered, after), "damaged_history")
+            db.execute("INSERT INTO read_members VALUES(?,?)", member)
         db.execute("DELETE FROM read_members WHERE position=2")
         db.commit()
     # A gap in the middle, a missing first result after a previous page

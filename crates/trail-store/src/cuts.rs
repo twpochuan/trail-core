@@ -119,23 +119,35 @@ pub(crate) fn capture(db: &mut Connection, authority: &str) -> Result<Value, Sto
     Ok(json!({"cut":id,"events":end}))
 }
 
-pub(crate) fn boundary(db: &Connection, id: &str) -> Result<i64, StoreError> {
-    if installed(db)? {
-        if let Some(end) = db
-            .query_row("SELECT boundary FROM read_cuts WHERE token=?1", [id], |r| {
-                r.get(0)
-            })
-            .optional()
-            .map_err(StoreError::sqlite)?
-        {
-            check_position(db, end)?;
-            return Ok(end);
-        }
+pub(crate) fn interval(
+    db: &Connection,
+    since: Option<&str>,
+    cut: &str,
+) -> Result<(i64, i64), StoreError> {
+    let unavailable =
+        || StoreError::new("cut_unavailable", "Start a fresh read from a retained cut");
+    if !installed(db)? {
+        return Err(unavailable());
     }
-    Err(StoreError::new(
-        "cut_unavailable",
-        "Start a fresh read from a retained cut",
-    ))
+    let boundary = |id: &str| {
+        db.query_row("SELECT boundary FROM read_cuts WHERE token=?1", [id], |r| {
+            r.get::<_, i64>(0)
+        })
+        .optional()
+        .map_err(StoreError::sqlite)?
+        .ok_or_else(unavailable)
+    };
+    let start = since.map(boundary).transpose()?.unwrap_or(0);
+    let end = boundary(cut)?;
+    if start > end {
+        return Err(StoreError::new(
+            "invalid_interval",
+            "The starting cut follows the requested end",
+        ));
+    }
+    check_position(db, start)?;
+    check_position(db, end)?;
+    Ok((start, end))
 }
 
 // A saved key used for seeking must still exist. Counting the entire

@@ -39,9 +39,10 @@ python3 -B tests/store_exchange.py --bin target/debug/trail --group all
 python3 -B tests/exchange_histories.py --bin target/debug/trail --git git
 python3 -B tests/history_reads.py --bin target/debug/trail
 python3 -B tests/event_pages.py --bin target/debug/trail
+python3 -B tests/event_changes.py --bin target/debug/trail
 ```
 
-The [selected-cut reference](m3-history-reads.md#two-readers-one-correction) checks two full replays against pinned answers, then distinguishes two histories with the same final export. The [page checks](event-pages.md) exercise separate CLI processes across a write and compare observations at both cuts. Foundation runs both scripts on all four platforms outside the two optional JUnit reports.
+The [selected-cut reference](m3-history-reads.md#two-readers-one-correction) checks two full replays against pinned answers, then distinguishes two histories with the same final export. The [page checks](event-pages.md) exercise separate CLI processes across a write and compare observations at both cuts. The [incremental reader](../tests/event_changes.py) verifies whole-interval publication after a split delivery. Foundation runs all three scripts on all four platforms outside the two optional JUnit reports.
 
 The packet group checks atomic rejection of a valid new event mixed with a bad digest, conflicting creation or missing parent. The three-store replay checks reordered and split delivery, duplicate transfers, a fork and merge, an ambiguous alias and a citation resolved only by its exact target. It compares exports, heads, incoming edges, alias matches and brief reports before and after rebuilding indexes. Equal exports do not establish when evidence reached each store.
 
@@ -84,7 +85,7 @@ The [late review case](../tests/exchange_histories.py) uses the full [handoff pa
 | Parent prerequisites | [Packet cases](../tests/store_exchange.py) reject a missing parent atomically. Reversed batches with all required parents in the store or batch succeed. | Preserve ancestry across boundaries. A failed admission cannot advance the acknowledged position. |
 | Rebuild | Rebuilding and redelivering the full packet inserts zero events and preserves all three records. | After rebuild, resume only if the saved position still identifies the same snapshot and remainder. Otherwise signal the need for a new baseline. |
 
-The original packet reference splits retained inputs in memory. The [fixed read cases](../tests/event_pages.py) also exercise actual CLI pages and saved positions across writes, process restarts, index rebuilds and divergent restores. The [M3 plan](m3-history-reads.md) covers incremental delivery separately.
+The original packet reference splits retained inputs in memory. The [fixed read cases](../tests/event_pages.py) also exercise actual CLI pages and saved positions across writes, process restarts, index rebuilds and divergent restores. The [incremental checks](../tests/event_changes.py) discover the late review from a retained interval. They simulate interrupted delivery and lost acknowledgement through separate CLI calls on local stores. They exercise no network transport.
 
 ## Reproduce the multi-parent cases
 
