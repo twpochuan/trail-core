@@ -143,10 +143,17 @@ The manual workflow packages four native targets from one verified commit on `ma
 
 ## Contributor checks
 
-Install the CrateLens v0.1.2 archive for your host. Keep `cratelens` and `cratelens-driver` together in a directory on your command path. In the repository root, install the matching Rust components with `rustup component add rustc-dev llvm-tools-preview` and run `cratelens doctor` to check your setup. CI uses the same configuration and strict waiver checks. [CrateLens v0.1.2 installation and release assets](https://github.com/twpochuan/cratelens/releases/tag/v0.1.2)
+Install [CrateLens v0.2.0](https://github.com/twpochuan/cratelens/releases/tag/v0.2.0) for your host. Verify the archive against `SHA256SUMS` and put both `cratelens` and `cratelens-driver` from that archive together on `PATH`. The architecture check uses Rust 1.100.1. Builds and tests keep the [project toolchain](rust-toolchain.toml).
 
 ```sh
-cratelens check --config cratelens.toml --strict-waivers
+rustup toolchain install 1.100.1 --profile minimal --component rustc-dev,llvm-tools-preview
+rustup run 1.100.1 cratelens doctor
+```
+
+Run these checks from the repository root. The first command runs CrateLens with the same compiler, dev and release profiles, and strict waiver checks as CI.
+
+```sh
+python3 -B tools/check.py
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
