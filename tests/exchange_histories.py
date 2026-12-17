@@ -1,5 +1,6 @@
 """Generate one portable exchange case and replay it through three CLI stores."""
 import argparse
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -62,7 +63,8 @@ def replay(binary, git, directory, case):
         return response(store, "event", "get", coord["origin_store_id"], coord["object_ulid"])
 
     def deliver(store, envelope, count):
-        assert response(store, "event", "import", "-", body=envelope) == {"inserted": count}
+        result = response(store, "event", "import", "-", body=envelope)
+        assert result == {"inserted": count}, result
 
     def verify(store):
         assert canonical(response(store, "event", "export")) == canonical(case["packet"])
@@ -97,6 +99,7 @@ def replay(binary, git, directory, case):
         verify(store)
         store.run("store", "rebuild")
         verify(store)
+    return "replay"
 
 
 def late_review(binary, directory):
@@ -110,8 +113,8 @@ def late_review(binary, directory):
     peer = init(binary, directory / "peer")
 
     def receive(store, records, count):
-        assert response(store, "event", "import", "-", body={**full, "events": records}) == {
-            "inserted": count}
+        result = response(store, "event", "import", "-", body={**full, "events": records})
+        assert result == {"inserted": count}, result
 
     receive(sender, earlier["events"], 2)
     frozen = response(sender, "event", "export")
@@ -133,6 +136,7 @@ def late_review(binary, directory):
     peer.run("store", "rebuild")
     receive(peer, latest["events"], 0)
     assert response(peer, "event", "export") == full
+    return "late_review"
 
 
 if __name__ == "__main__":
@@ -145,8 +149,14 @@ if __name__ == "__main__":
     if args.emit:
         print(json.dumps(example(), indent=2))
     else:
+        if not __debug__:
+            raise SystemExit("Python assertions are required")
         isolate_git(args.git)
+        binary = args.bin.resolve(strict=True)
         with tempfile.TemporaryDirectory(prefix="trail-exchange-") as temp:
-            replay(args.bin.resolve(strict=True), args.git, Path(temp), example())
-            late_review(args.bin.resolve(strict=True), Path(temp))
+            completed = [
+                replay(binary, args.git, Path(temp), example()),
+                late_review(binary, Path(temp)),
+            ]
+            assert Counter(completed) == Counter(["replay", "late_review"]), completed
         print("PASS three-store exchange, late evidence, snapshot boundaries and index rebuild")
