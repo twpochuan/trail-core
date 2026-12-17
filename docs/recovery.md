@@ -1,6 +1,6 @@
 # Verify and recover a local authority
 
-A backup contains committed events, the authority ID, local refs, their generations and accepted CAS requests and replies. It can contain restricted text, past decisions and caller identities. Keep snapshots outside the checkout, under the same access controls as the original store. Preserve the [Git objects and observation inputs](independent-reader.md#capture-the-inputs) separately.
+A backup contains committed events, retained event cuts, the authority ID, local refs, their generations and accepted CAS requests and replies. It can contain restricted text, past decisions and caller identities. Keep snapshots outside the checkout, under the same access controls as the original store. Preserve the [Git objects and observation inputs](independent-reader.md#capture-the-inputs) separately.
 
 ## Take a snapshot and rehearse recovery
 
@@ -24,6 +24,8 @@ Check the exit status after each step. A successful check, backup or restore pri
 The backup result describes the exact snapshot. The preceding check on a live writer may describe an earlier state. Compare the snapshot and isolated reports, the event export, expected heads and ref targets against retained records. Keep the snapshot sealed. With publication stopped, replay known accepted requests only on the isolated copy and compare the replies and unchanged ref state. An unknown request can perform a new write.
 
 Backup and restore use the same verified copy operation. SQLite reads a consistent snapshot, including committed WAL entries. The copy opens in a temporary file and passes the full check before publication under `trail.sqlite3`. Existing destination databases and journal files are refused. Interruptions can leave private `.backup-*` files. Never promote one manually. Recheck any published copy after an interruption. Confirm the desired journal mode before resuming service.
+
+[Retained event cuts](event-pages.md#storage-and-trust) survive verified backups and index rebuilds. Their membership and boundaries cannot be inferred from the final graph. Compare a saved request against the restored copy before resuming. If its cut is unavailable, preserve the gap and start a fresh read. A packet import into a new authority cannot restore a cursor.
 
 Opening a recognized WP-01 store normally migrates it, including on `store check`. To preserve an original archive, use `store restore` first. The copy operation opens the source read-only and migrates the isolated copy. Unknown schema versions are rejected.
 

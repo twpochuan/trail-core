@@ -16,6 +16,8 @@ Commands:
   event ingest FILE|-               Ingest one complete Draft 2 event body
   event import FILE|-               Atomically import an event packet
   event export                      Export the complete event history as a packet
+  event cut                         Retain the current event set for paging
+  event page FILE|-                 Read a bounded page at a retained cut
   event get ORIGIN ULID [--rev ID]   List current heads or read an exact revision
   event incoming ORIGIN ULID --rev ID  Find relationships targeting a revision
   alias lookup FILE|-               Resolve an exact string annotation
@@ -65,6 +67,8 @@ pub(crate) enum Command {
     Rebuild,
     Import(OsString),
     Export,
+    Cut,
+    Page(OsString),
     Heads(String, String),
     Incoming(String, String, String),
     Alias(OsString),
@@ -163,6 +167,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options,
         }
         [group, op, file] if group == "event" && op == "import" => Command::Import(file.clone()),
         [group, op] if group == "event" && op == "export" => Command::Export,
+        [g, op] if g == "event" && op == "cut" => Command::Cut,
+        [g, op, file] if g == "event" && op == "page" => Command::Page(file.clone()),
         [group, op, origin, object] if group == "event" && op == "get" => {
             Command::Heads(text(origin)?, text(object)?)
         }

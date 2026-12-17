@@ -102,6 +102,8 @@ def intermediate_heads(binary, root):
         assert response(store, "event", "get", *key(start), "--rev", revision(closed)) == closed
         exports.append(store.run("event", "export"))
     assert exports[0] == exports[1]
+    complete = packet(*sorted([start, closed, reopened, unrelated], key=revision))
+    assert exports[0] == canonical(complete) + b"\n"
 
 
 if __name__ == "__main__":

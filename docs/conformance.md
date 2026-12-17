@@ -9,6 +9,7 @@ Use the [M1 contract](m1-contract.md) to implement a reader or writer. The [fixt
 | Event body | `trail-core/event/2-draft` at its original coordinate | The same tag and canonical bytes, including unfamiliar annotations and supported extensions |
 | Exchange envelope | `trail-core/packet/1`, with independently checked body IDs | The same tag, one record per revision in digest order. Local refs and receipts stay with the issuing authority. |
 | SQLite | Current schema 1. Opening a recognized [unversioned WP-01 store](../fixtures/wp-01.sql) migrates it to 1. | Schema 1 only. The CLI cannot write a WP-01 database. |
+| Retained event cuts | `event page` uses a saved local cut. Missing cuts fail explicitly. | `event cut` adds optional membership and boundary tables. Event exchange omits them. |
 | Native package | [Verify the manifest and archive](native-candidate.md) for the selected source commit and host. | The package version follows release selection independently of the wire and SQLite versions. |
 
 The event tag participates in its digest. Reject other event or packet tags with `unsupported_event_format` or `unsupported_packet_format`. An unknown store schema returns `unsupported_store_schema`. A future encoding needs its own examples and explicit support before a writer can use it.
@@ -37,9 +38,10 @@ python3 -B tests/wire_fixtures.py --bin target/debug/trail
 python3 -B tests/store_exchange.py --bin target/debug/trail --group all
 python3 -B tests/exchange_histories.py --bin target/debug/trail --git git
 python3 -B tests/history_reads.py --bin target/debug/trail
+python3 -B tests/event_pages.py --bin target/debug/trail
 ```
 
-The [selected-cut reference](m3-history-reads.md#two-readers-one-correction) checks two full replays against pinned answers, then distinguishes two histories with the same final export. Foundation runs this script separately on all four platforms. Its result is outside the two optional JUnit reports.
+The [selected-cut reference](m3-history-reads.md#two-readers-one-correction) checks two full replays against pinned answers, then distinguishes two histories with the same final export. The [page checks](event-pages.md) exercise separate CLI processes across a write and compare observations at both cuts. Foundation runs both scripts on all four platforms outside the two optional JUnit reports.
 
 The packet group checks atomic rejection of a valid new event mixed with a bad digest, conflicting creation or missing parent. The three-store replay checks reordered and split delivery, duplicate transfers, a fork and merge, an ambiguous alias and a citation resolved only by its exact target. It compares exports, heads, incoming edges, alias matches and brief reports before and after rebuilding indexes. Equal exports do not establish when evidence reached each store.
 

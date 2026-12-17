@@ -106,7 +106,7 @@ def trial(binary, root, data, readers, writers):
     run("restore", "store", "restore", root / "copy", store=root / "snapshot")
     run("rebuild", "store", "rebuild")
     for name, body in targets.items():
-        assert incoming("rebuilt_" + name, body) == links[name]
+        assert canonical(incoming("rebuilt_" + name, body)) == canonical(links[name])
     assert run("restored", "event", "export", store=root / "copy") == after
     return dict(operations=stats, disk_bytes=sum(p.stat().st_size for p in live.iterdir()),
                 overlap_ms=round(max(0, overlap) / 1e6, 3) if len(commands) > 1 else None)

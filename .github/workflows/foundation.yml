@@ -79,6 +79,7 @@ jobs:
           "$PYTHON" tests/store_exchange.py --bin "$TRAIL_BIN" --group all
           run_native tests/exchange_histories.py --bin "$TRAIL_BIN" --git git
           "$PYTHON" tests/history_reads.py --bin "$TRAIL_BIN"
+          "$PYTHON" tests/event_pages.py --bin "$TRAIL_BIN"
           "$PYTHON" tests/recovery.py --bin "$TRAIL_BIN"
           "$PYTHON" tests/git_cases.py --git git --bin "$TRAIL_BIN"
           "$PYTHON" tests/brief_cases.py --git git --bin "$TRAIL_BIN" --group all
