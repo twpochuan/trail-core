@@ -15,7 +15,7 @@ const SCHEMA: &str = "
         token TEXT NOT NULL UNIQUE
     );";
 
-fn damaged() -> StoreError {
+pub(crate) fn damaged() -> StoreError {
     StoreError::new(
         "damaged_history",
         "Retained event cuts are inconsistent. Restore a verified backup",
@@ -121,7 +121,6 @@ pub(crate) fn capture(db: &mut Connection, authority: &str) -> Result<Value, Sto
 
 pub(crate) fn boundary(db: &Connection, id: &str) -> Result<i64, StoreError> {
     if installed(db)? {
-        latest(db)?;
         if let Some(end) = db
             .query_row("SELECT boundary FROM read_cuts WHERE token=?1", [id], |r| {
                 r.get(0)
@@ -129,6 +128,7 @@ pub(crate) fn boundary(db: &Connection, id: &str) -> Result<i64, StoreError> {
             .optional()
             .map_err(StoreError::sqlite)?
         {
+            check_position(db, end)?;
             return Ok(end);
         }
     }
@@ -136,6 +136,23 @@ pub(crate) fn boundary(db: &Connection, id: &str) -> Result<i64, StoreError> {
         "cut_unavailable",
         "Start a fresh read from a retained cut",
     ))
+}
+
+// A saved key used for seeking must still exist. Counting the entire
+// membership table on every page would make repeated small reads quadratic.
+pub(crate) fn check_position(db: &Connection, position: i64) -> Result<(), StoreError> {
+    if position > 0
+        && !db
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM read_members WHERE position=?1)",
+                [position],
+                |r| r.get::<_, bool>(0),
+            )
+            .map_err(StoreError::sqlite)?
+    {
+        return Err(damaged());
+    }
+    Ok(())
 }
 
 // Missing membership cannot be reconstructed from the final event graph.

@@ -115,6 +115,7 @@ pub(crate) fn read(db: &mut Connection, raw: &[u8]) -> Result<Value, StoreError>
         .chain_update(cut)
         .chain_update(query.to_string());
     let start = resume(&scope, &request["after"], end)?;
+    cuts::check_position(&tx, start)?;
     let mut scan = tx.prepare_cached(sql).map_err(StoreError::sqlite)?;
     let mut args: Vec<&dyn ToSql> = vec![&start, &end];
     args.extend(values.iter().map(|s| s as &dyn ToSql));
@@ -136,12 +137,25 @@ pub(crate) fn read(db: &mut Connection, raw: &[u8]) -> Result<Value, StoreError>
     if bytes > budget {
         return Err(too_small());
     }
-    let mut row = matches.next().transpose().map_err(StoreError::sqlite)?;
+    // Only an unfiltered range promises every position in sequence.
+    let mut previous = start;
+    let mut advance = || {
+        let row = matches.next().transpose().map_err(StoreError::sqlite)?;
+        if query == "all" {
+            match &row {
+                Some((pos, _)) if *pos == previous + 1 => previous = *pos,
+                None if previous == end => {}
+                _ => return Err(cuts::damaged()),
+            }
+        }
+        Ok(row)
+    };
+    let mut row = advance()?;
     let matched = row.is_some();
     while let Some((position, id)) = row {
         // Look ahead by one key. Never read a second body just to decide
         // whether this response needs a continuation.
-        row = matches.next().transpose().map_err(StoreError::sqlite)?;
+        row = advance()?;
         let next = row.as_ref().map(|_| cursor(&scope, position));
         // Replace the four bytes of JSON null with the quoted cursor.
         let metadata = next.as_ref().map_or(0, |s| s.len() - 2);

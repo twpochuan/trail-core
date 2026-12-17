@@ -30,7 +30,8 @@ def page(client, req, error=None):
         return
     result = json.loads(raw)
     assert set(result) == {"items", "next", "cut"} and result["cut"] == req["cut"]
-    assert len(raw) <= req["max_bytes"] and raw == canonical(result) + b"\n"
+    # Outer member order can vary with the application's serde_json features.
+    assert raw.endswith(b"\n") and len(raw) == len(canonical(result)) + 1 <= req["max_bytes"]
     assert len(result["items"]) <= req["limit"]
     for item in result["items"]:
         assert type(item["current"]) is bool and revision(item["body"]) == item["revision_id"]
@@ -133,12 +134,23 @@ def byte_limits(binary, root):
     next_req = {**two, "after": page(client, one)["next"]}
     page(client, {**next_req, "max_bytes": 250}, "page_too_small")
     assert page(client, next_req)["items"] == expected([records["Q2"]])
+    # Let a small first page succeed, then retry a much larger final item.
+    large = {**body, "text": body["text"] * 2, "parents": [revision(body)]}
+    deliver(client, [large], 1)
+    req = request(capture(client, 3), limit=10, max_bytes=8192)
+    previous = page(client, req)
+    assert len(previous["items"]) == 2 and previous["next"]
+    retry = {**req, "after": previous["next"]}
+    page(client, retry, "page_too_small")
+    assert page(client, {**retry, "max_bytes": 16384})["items"] == expected([large])
 
 
 def fork_and_missing_target(binary, root):
     client = init(binary, root / "fork")
     source, decision, old, new = [fixture(n) for n in ("S1", "D1", "R1", "R2")]
-    fork = {**new, "text": "Independent opinion"}
+    # Two different verbs to the same pin still yield one source revision.
+    fork = {**new, "text": "Independent opinion",
+            "edges": [*new["edges"], {"verb": "verifies", "to": coordinate(decision)}]}
     merged = {**new, "parents": sorted(map(revision, [new, fork])), "edges": []}
     start = [decision, old, new, fork]
     deliver(client, start, 4)
@@ -194,16 +206,21 @@ def restored_branches(binary, root):
 def damaged_capture(binary, root):
     path = root / "damaged"
     client = init(binary, path)
-    deliver(client, [fixture("S1"), fixture("D1")], 2)
-    cut = capture(client, 2)
+    deliver(client, [fixture(n) for n in ("S1", "D1", "R1", "R2")], 4)
+    cut = capture(client, 4)
+    first = page(client, request(cut))
+    second = page(client, request(cut, after=first["next"]))
     with closing(sqlite3.connect(path / "trail.sqlite3")) as db:
         db.execute("UPDATE read_cuts SET token='damaged'")
         db.commit()
         client.run("store", "check", error="damaged_history")
         db.execute("UPDATE read_cuts SET token=?", (cut,))
-        db.execute("DELETE FROM read_members WHERE position=1")
+        db.execute("DELETE FROM read_members WHERE position=2")
         db.commit()
-    page(client, request(cut), "damaged_history")
+    # A gap in the middle, a missing first result after a previous page
+    # and a lost resume key must each abort without a partial response.
+    for cursor in (None, first["next"], second["next"]):
+        page(client, request(cut, after=cursor), "damaged_history")
     for cmd in (("event", "cut"), ("store", "check"), ("store", "rebuild"),
                 ("store", "backup", root / "bad-copy")):
         client.run(*cmd, error="damaged_history")
