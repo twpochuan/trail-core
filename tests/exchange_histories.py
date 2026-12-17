@@ -65,7 +65,7 @@ def replay(binary, git, directory, case):
 
     def deliver(store, envelope, count):
         result = response(store, "event", "import", "-", body=envelope)
-        assert result == {"inserted": count}, result
+        assert canonical(result) == canonical({"inserted": count}), result
 
     def verify(store):
         assert canonical(response(store, "event", "export")) == canonical(case["packet"])
@@ -115,7 +115,7 @@ def late_review(binary, directory):
 
     def receive(store, records, count):
         result = response(store, "event", "import", "-", body={**full, "events": records})
-        assert result == {"inserted": count}, result
+        assert canonical(result) == canonical({"inserted": count}), result
 
     receive(sender, earlier["events"], 2)
     frozen = response(sender, "event", "export")
