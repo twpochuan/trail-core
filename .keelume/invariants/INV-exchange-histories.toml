@@ -1,0 +1,8 @@
+statement = "Replay preserves the exchanged history through index rebuilds. A later review appears in a fresh export while the earlier export stays unchanged."
+
+[verify.linux_x64]
+check = "history_linux_x64"
+cases = [
+    ["tests.exchange_histories", "replay"],
+    ["tests.exchange_histories", "late_review"],
+]

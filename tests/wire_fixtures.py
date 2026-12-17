@@ -8,6 +8,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from native_junit import write_junit
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from read_handoff import canonical, load_json
@@ -146,6 +148,7 @@ def check(binary, directory, records, labels, invalid):
     case = json.loads((FIXTURES / "cas/claim.json").read_bytes())
     assert case["target"] == {**records["D1"]["object"], "revision_id": labels["D1"]}
     print("Draft 2 fixtures, recorded hashes, exact CLI readback and input errors passed.")
+    return rejected.keys()
 
 
 if __name__ == "__main__":
@@ -157,4 +160,5 @@ if __name__ == "__main__":
     vectors = check_reader()
     if args.bin:
         with tempfile.TemporaryDirectory(prefix="trail-wire-") as store:
-            check(args.bin.resolve(strict=True), store, *vectors)
+            completed = check(args.bin.resolve(strict=True), store, *vectors)
+        write_junit("wire", "invalid", completed)

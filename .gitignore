@@ -1,5 +1,8 @@
 /target/
 __pycache__/
 .DS_Store
-/.keelume/
+/.keelume/**
+!/.keelume/keelume.toml
+!/.keelume/invariants/
+!/.keelume/invariants/INV-*.toml
 /.keelume-local/

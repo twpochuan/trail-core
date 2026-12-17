@@ -40,6 +40,25 @@ python3 -B tests/exchange_histories.py --bin target/debug/trail --git git
 
 The packet group checks atomic rejection of a valid new event mixed with a bad digest, conflicting creation or missing parent. The three-store replay checks reordered and split delivery, duplicate transfers, a fork and merge, an ambiguous alias and a citation resolved only by its exact target. It compares exports, heads, incoming edges, alias matches and brief reports before and after rebuilding indexes. Equal exports do not establish when evidence reached each store.
 
+## Optional Linux x64 evidence
+
+Foundation keeps the native commands and their exit codes authoritative. The Linux x64 job also sets `TRAIL_JUNIT_DIR` to a fresh directory outside the checkout. The wire and history scripts each write a JUnit file after their checks and cleanup finish. Each script emits its digest only after the file closes successfully. The job verifies both digests before creating the map. The reader alone and the generator emit no report. A write error or an unrepresentable filename leaves the native outcome intact and makes the handoff unavailable. Never rename a case for reporting.
+
+The job uploads `wire.xml`, `history.xml` and a producer-generated `map.json` as `native-linux-x64-<run>-<attempt>` for seven days. Only case identities and digests belong in the reports and map. No second test pass or Keelume installation is required in CI.
+
+For an observation, verify the repository, workflow, event, run, attempt, numeric job ID and final native results first. Require one successful Linux x64 job with the expected compiler, default features, debug CLI, both original exit codes zero and successful upload. Match its checkout to the tested commit, the artifact ID and ZIP digest to GitHub, and the three original files to the logged SHA-256 values. Discard incomplete batches. Never reconstruct the map or substitute a different attempt.
+
+Use the accepted base and the actual tested commit. For a PR, verify the merge commit's parents are the base and the submitted head, in order. For a push, use its own checkout and reports. Review the [committed policy](../.keelume/keelume.toml) and [case lists](../.keelume/invariants/) independently, especially on first adoption. With [Keelume 4.0.1](https://github.com/twpochuan/keelume/releases/tag/v4.0.1) and the verified directory in `REPORTS`, retain each command's output and exit code separately.
+
+```sh
+keelume impact --base "$BASE" --head "$TESTED" --format json
+keelume check --base "$BASE" --head "$TESTED" --format json \
+  --evidence-map "$REPORTS/map.json" --evidence "wire_linux_x64=$REPORTS/wire.xml" \
+  --evidence "history_linux_x64=$REPORTS/history.xml"
+```
+
+Follow `requirements[].matches[].input_index` to the check and digest in `inputs`. Review gaps, removals, statement changes and `unlisted_failures` even when the reported cases pass. Exit 3 gives no verdict. A passing report cannot establish assertion strength, fixture content or coverage on other platforms. This observation has no role in merge or release selection. Reverting the observation commit removes the policy and reporting while retaining native coverage checks.
+
 ## Full exports as a reference for future paging
 
 The [late review case](../tests/exchange_histories.py) uses the full [handoff packet](../fixtures/git-handoff/events.json) and the same packet without its review. The earlier digest order is `9758…`, `cefd…`. After the review arrives it is `9758…`, `a562…`, `cefd…`. The maximum stays the same. No event would pass a filter for a digest greater than the previous maximum.
