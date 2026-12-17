@@ -9,7 +9,6 @@ import tempfile
 from store_exchange import coordinate, fixture, init, packet, response
 from wire_fixtures import ROOT, canonical, revision
 from git_environment import isolate_git
-from native_junit import write_junit
 
 
 def example():
@@ -161,4 +160,6 @@ if __name__ == "__main__":
             ]
             assert Counter(completed) == Counter(["replay", "late_review"]), completed
         print("PASS three-store exchange, late evidence, snapshot boundaries and index rebuild")
-        write_junit("history", "tests.exchange_histories", completed)
+        if directory := os.environ.get("TRAIL_JUNIT_DIR"):
+            from native_junit import write_junit
+            write_junit(directory, "history", "tests.exchange_histories", completed)

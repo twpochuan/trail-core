@@ -2,13 +2,12 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
-
-from native_junit import write_junit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -162,4 +161,8 @@ if __name__ == "__main__":
         assert completed is not None, "Wire checks did not finish"
         assert completed == expected.keys(), expected.keys() ^ completed
         print("Draft 2 fixtures, recorded hashes, exact CLI readback and input errors passed.")
-        write_junit("wire", "invalid", completed)
+        if directory := os.environ.get("TRAIL_JUNIT_DIR"):
+            # Isolated Python omits the script directory from the import path.
+            sys.path.insert(0, str(ROOT / "tests"))
+            from native_junit import write_junit
+            write_junit(directory, "wire", "invalid", completed)

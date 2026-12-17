@@ -4,14 +4,10 @@ import os
 from pathlib import Path
 import re
 import sys
+from xml.etree import ElementTree
 
 
-def write_junit(suite, classname, completed):
-    directory = os.environ.get("TRAIL_JUNIT_DIR")
-    if not directory:
-        return
-    from xml.etree import ElementTree
-
+def write_junit(directory, suite, classname, completed):
     root = ElementTree.Element("testsuite", name=suite, tests=str(len(completed)))
     for name in completed:
         # Keelume rejects controls and XML 1.0 cannot represent every filename.
