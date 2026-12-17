@@ -186,6 +186,7 @@ if __name__ == "__main__":
     n = args.scale
     if args.reviews is not None and not 0 <= args.reviews <= n:
         parser.error("Use 0 <= reviews <= scale")
+    args.bin = args.bin.resolve(strict=True)
     isolate_git(args.git)
     inputs = workload(n, args.reviews)
     if args.reviews is None:

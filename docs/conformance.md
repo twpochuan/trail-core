@@ -36,7 +36,10 @@ cargo build --locked
 python3 -B tests/wire_fixtures.py --bin target/debug/trail
 python3 -B tests/store_exchange.py --bin target/debug/trail --group all
 python3 -B tests/exchange_histories.py --bin target/debug/trail --git git
+python3 -B tests/history_reads.py --bin target/debug/trail
 ```
+
+The [selected-cut reference](m3-history-reads.md#two-readers-one-correction) checks two full replays against pinned answers, then distinguishes two histories with the same final export. Foundation runs this script separately on all four platforms. Its result is outside the two optional JUnit reports.
 
 The packet group checks atomic rejection of a valid new event mixed with a bad digest, conflicting creation or missing parent. The three-store replay checks reordered and split delivery, duplicate transfers, a fork and merge, an ambiguous alias and a citation resolved only by its exact target. It compares exports, heads, incoming edges, alias matches and brief reports before and after rebuilding indexes. Equal exports do not establish when evidence reached each store.
 

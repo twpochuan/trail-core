@@ -1,0 +1,19 @@
+{
+  "revisions": {
+    "E1": "sha256:42e6c94dd6a9b4f8330c13939f38a014e7b04b0132753e16ab0d72b02965cfeb",
+    "Q1": "sha256:d78252cf0806d57be9b490476a8e81020d59ee3bfe8907ce50282c4e42605d4c",
+    "Q2": "sha256:b7b6a29475cb206237e60b830972f190cfd6af3b7f04a291f59b3426fa4c895f",
+    "E2": "sha256:8cfd6b5e92e54352ee9191ff03ceebeb9a4bf473bebb4eb8ebcc0413f017c132",
+    "Q3": "sha256:044c8d43d8e09ff413bb805d40531b34cdcd90078d93a96d3c3e6bc7a654d418"
+  },
+  "A": {
+    "batch": ["E1", "Q1", "Q2"],
+    "heads": ["E1", "Q1", "Q2"],
+    "incoming": {"E1": ["Q1", "Q2"]}
+  },
+  "B": {
+    "batch": ["E2", "Q3"],
+    "heads": ["E2", "Q1", "Q2", "Q3"],
+    "incoming": {"E1": ["Q1", "Q2"], "E2": []}
+  }
+}

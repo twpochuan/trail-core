@@ -41,6 +41,36 @@ Adding 9,900 unrelated events produced byte-identical reports (compare `operatio
 
 Full replay sums `export.ms` and `replay.ms` within each run before taking the median. Full resend processes the entire initial packet again on its original store. The last two columns measure `update` and `update_resend` with the same input hash across all three histories. The caller already knows the new event. These timings exclude discovering changes and transporting data. They set no service targets.
 
+## Many agents sharing evidence
+
+The [X11 workload](cross-application.md#x11-many-readers-and-writers) varies simulated agents, shared evidence, revisions per plan and update size independently of the number of processes. The default creates 1,000 agents. Each has its own note and one plan that cites the note and a shared notice. A single import corrects the notice and revises every tenth plan to cite the correction. The two input packets contain 2,001 and 101 revisions (1,159,195 and 86,874 bytes). A retry inserts zero.
+
+Run [the measurement tool](../tools/measure_agents.py) after the release build above. Each command prints four trials on fresh WAL stores. Change one option at a time except where shown together. `--updates` counts changed plans among the first `--shared` agents. Each run verifies the exact earlier notice, incoming links and head status against the generated records, checks integrity, backs up and restores the store, rebuilds the indexes and compares the results. The CLI already has the new packet here. Discovery and checkpointing are separate measurements.
+
+```sh
+python3 -B tools/measure_agents.py --agents 100
+python3 -B tools/measure_agents.py
+python3 -B tools/measure_agents.py --shared 250 --updates 100
+python3 -B tools/measure_agents.py --updates 1
+python3 -B tools/measure_agents.py --depth 3
+python3 -B tools/measure_agents.py --readers 4
+python3 -B tools/measure_agents.py --readers 4 --writers 3
+```
+
+Local observation using the Rust sources at `99eae3b`, Rust 1.100.1, macOS 15.6.1 arm64 and Python 3.12.13. Discard the first trial of each command. Times are medians of three trials including process startup. Peak RSS is the maximum for an individual command via `wait4`. Disk sums file lengths in the live directory at the end of the first measured trial.
+
+| Single writer | Original links / from heads | Output bytes | Incoming ms | Exact read ms | Rebuild ms | Store KiB |
+|---|---:|---:|---:|---:|---:|---:|
+| 100 agents | 100 / 90 | 42,612 | 4.71 | 4.18 | 17.53 | 408 |
+| 1,000 agents | 1,000 / 900 | 426,102 | 10.40 | 4.87 | 143.83 | 3,760 |
+| 250 sharing | 250 / 150 | 106,602 | 6.58 | 5.57 | 123.02 | 3,304 |
+| One changed plan | 1,000 / 999 | 426,003 | 11.30 | 5.17 | 132.82 | 3,536 |
+| Three revisions per initial plan | 3,000 / 900 | 1,280,102 | 25.49 | 5.84 | 352.46 | 9,472 |
+
+With the defaults, looking up the original returned 1,000 links, 900 from heads. The 100 earlier plans remain visible. All 100 citations of the correction came from current plans. A citation cannot establish what the agent received or believed. The original lookup peaked at 7.36 MiB, the exact read at 2.75 MiB and the full export after the update at 24.00 MiB. Integrity checking, verified backup and restore took 55.29, 87.43 and 81.52 ms respectively.
+
+The last two commands start four exporters alongside one or three writers delivering **the same update**. With one writer the measured reader times ranged from 52.91 to 80.04 ms (median 62.92). With three they ranged from 45.57 to 76.12 ms (median 56.00). In each trial one writer inserted 101 revisions and all other deliveries inserted zero. All 24 measured exports matched the complete original view. The post-write check matched the complete new view. There were no command failures. The tool stops on a failed command. Overlapping process intervals cannot establish the ordering of SQLite operations, a throughput limit or a speedup from contention.
+
 ## Repeated merges
 
 The [merge check](../crates/trail-store/src/events.rs) can skip the recursive walk when every candidate parent is a head in the writer transaction. Any strict ancestor would already have a child. If even one parent has a child, the query walks the ancestry of **all** candidates and the same Rust antichain check decides whether to admit the merge. This relies on intact parent lookups. Historical parents remain valid when mutually incomparable.
