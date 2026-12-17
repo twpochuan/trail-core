@@ -41,7 +41,7 @@ Alex records a decision about a file. Blair reviews that revision. From Alex's c
 
 ## M3 - Read a stable history and catch up
 
-**M3-A through M3-C have executable checks. M3-D has [end-to-end measurements](docs/catch-up-cost.md).** The first contract covers the complete event set at selected local cuts. A reader can recover an earlier edition by its exact coordinate. Applications determine what each agent may see, what it received and how it responds to a correction.
+**M3-A through M3-E are complete for selected local event cuts.** The [reconstruction cases](docs/m3-history-reads.md#what-can-a-new-reader-recover) and [upgrade rehearsal](docs/conformance.md#rehearse-an-upgrade) exercise that scope. The [measurements](docs/catch-up-cost.md) describe local workloads. A reader can recover an earlier edition by its exact coordinate. Applications determine what each agent may see, what it received and how it responds to a correction.
 
 | Priority | Work | Acceptance |
 |---|---|---|
@@ -49,7 +49,7 @@ Alex records a decision about a file. Blair reviews that revision. From Alex's c
 | P0 | M3-B. Bound reads at a fixed cut | Pages and details agree with one retained snapshot, including forks and unresolved citations. Distinguish an empty result, an unfinished read and an item too large to return. |
 | P0 | M3-C. Discover changes and resume | Compare catch-up with full replay. Where ordered history is promised, verify each retained commit as well. After a gap or divergent restore, rebuild from a fresh baseline and identify any lost coverage. |
 | P0 | M3-D. Measure shared and individual histories | Start [synthetic workloads](docs/workload.md#many-agents-sharing-evidence) early. Measure exact reads, incoming citations, updates and recovery before choosing batch APIs, indexes or storage changes. |
-| P0 | M3-E. Check compatibility and reconstruction | Replay [published formats](docs/conformance.md#read-and-write-matrix) at original coordinates. Test upgrades, saved positions and reconstruction from the inputs each reader is allowed to use. |
+| P0 | M3-E. Check compatibility and reconstruction | Replay [published formats](docs/conformance.md#read-and-write-matrix) at original coordinates. Resume saved reads across compatible builds. Recreate a view from permitted inputs and report missing evidence. Stop obsolete WP-01 writers before migration. |
 | P1 | Evaluate two independent additions | [Keep single-pin reads for now](docs/catch-up-cost.md#should-exact-reads-be-batched). An authorized caller can [inspect a lost CAS reply](docs/recovery.md#inspect-a-lost-cas-reply) without attempting a write. |
 
 Use the [two-reader exercise](docs/m3-history-reads.md#two-readers-one-correction) and [incremental checks](tests/event_changes.py) as controls for measurement and compatibility. Cursors remain opaque to callers.

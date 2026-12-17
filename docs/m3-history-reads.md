@@ -1,4 +1,4 @@
-# M3 plan for stable reads and incremental updates
+# Stable reads and incremental updates in M3
 
 The [roadmap](../ROADMAP.md#m3---read-a-stable-history-and-catch-up) prioritizes a reader that can finish an earlier view, then catch up to a later one. The [fixed read and catch-up example](event-pages.md) runs across separate requests. The complete packet references below provide independent checks.
 
@@ -71,7 +71,21 @@ Start with the [retained observations](independent-reader.md) and [local admissi
 
 The first exercise covers events. A view that also promises historical adoption must account for ref updates and clears even when no new revision arrives. Keep local authority data out of event packets. Preserve current format tags, canonical bytes and pins. Test old data on the new reader, incompatible readers on upgraded stores and saved positions across upgrades against the [compatibility matrix](conformance.md#read-and-write-matrix).
 
-For [X13–X15](cross-application.md#x13-causal-provenance), a recorded answer needs the outcome and its exact pins. Identifying the inputs consumed requires a trusted execution record. Reviewing an explanation requires its pinned version and the reviews of that version. Running the rule again additionally needs the rule body, starting state, inputs, environment and any random choices. During M3-E, replay the records in a fresh store and compare the exact citations and reviews. Omit the cited rule object and all its revisions from a second replay. The stored outcome should remain readable and the rule citation unresolved. The application must report that it cannot reproduce the decision.
+## What can a new reader recover?
+
+In the [three-agent example](cross-application.md#x8-independent-agent-observations), a notice changes from east to west. A forecast arrives later. A changes plans. B and C keep the original notice while citing the new forecast. Complete delivery records show that A and C received the correction. Only C recorded a reason for questioning it. Reading an earlier version of the whole store would lose the forecast.
+
+Run `python3 -B tests/reconstruction.py --bin target/debug/trail` after a locked build. The [test application](../tests/reconstruction.py) uses synthetic Draft 2 events, exact links and application annotations. It reads from fresh stores populated from an export, recomputes its answers after rebuilding indexes and repeats after duplicate delivery. A separate reader sees only the selected records in each case. The test supplies the expected answers separately.
+
+| Evidence | What the application can establish | Control |
+|---|---|---|
+| Plans and complete deliveries (X8, X12) | B and C still cite the old notice. A and C received the correction. Earlier plans retain their original coordinates. | Omit C's delivery record. Receipt becomes unknown even with a stated reason in the plan. |
+| Retained cuts and dates (X9, X10) | At batches 6, 7 and 8 the Wednesday route appears open, closed and open. The other calendar stays closed. Batch 7 remains readable after correction. | Start with a backup at 6 and import the final packet in one step. The same final export cannot recover the missing cut at 7. |
+| Execution record (X13) | The recorded route used the corrected notice, the pinned rule and the open departure state. The forecast was context on the plan. | Omit the execution record. The plan's citations still resolve. Actual input use is unknown. |
+| Competing explanations (X14) | Two current hypotheses cite the same plan. Support and objection both point to the earlier edition of just one hypothesis. | Neither review transfers to its successor. Their count cannot decide which explanation to accept. |
+| Paired simulations (X15) | With east open, changing the notice changes the route. With east closed, both notices lead west. Each run refers to the earlier rule even after it changes. | Omit the rule and all its revisions. Five citations still point to it and the recorded outcomes remain readable. The application cannot rerun the choice. |
+
+These are controlled examples. Trust in an execution record, access, calendar meaning, delivery completeness and interpretation of a comparison belong to the application. The store preserves attributed statements. It cannot establish causation or what an agent believed. The [X11 measurements](workload.md#many-agents-sharing-evidence) vary simulated agents and concurrent processes separately.
 
 ## Delivery and measurement
 
@@ -79,7 +93,7 @@ For [X13–X15](cross-application.md#x13-causal-provenance), a recorded answer n
 2. **M3-B. Exercise bounded reads.** Test concurrent writes between requests and process restarts without keeping a database transaction open while an agent reasons. Measure the work needed for one page separately from its output size.
 3. **M3-C. Exercise incremental recovery.** Compare the recovered result with the chosen reference after each supported interruption. Include discovery, transfer, application and checkpoint costs. Compare the [known update](workload.md#separate-history-size-matching-reviews-and-update-size) with [discovery through checkpoint replacement](catch-up-cost.md#end-to-end-costs).
 4. **M3-D. Measure from the start.** Alongside M3-A, vary [reader population and shared citations](workload.md#many-agents-sharing-evidence) independently of the number of concurrent processes. Measure one correction and the work of finding readers still citing the original.
-5. **M3-E. Verify each change.** Run compatibility checks and rebuild deterministic views from permitted inputs under fixed rules. Compare results with an independent calculation. Use [X8–X15](cross-application.md#candidate-cases-for-m3) selectively and report the exact cases exercised.
+5. **M3-E. Verify each change.** Rebuild deterministic views from permitted inputs and compare them against explicit answers. The [upgrade rehearsal](conformance.md#rehearse-an-upgrade) checks saved positions, an old backup, accepted requests and the risk of keeping a WP-01 writer.
 
 Record history size, match count, changes per commit, response bytes, elapsed time, peak memory and disk use. Compare normal updates, full replay and recovery against a consumer's stated budget. Consider materializing current heads only if long revision chains make that lookup a bottleneck. Include the cost of writes and index rebuilds. Measure integrity checks and verified backups separately. Bounded output alone says little about their memory use. Use deterministic correctness checks in CI and report timings with their environment.
 

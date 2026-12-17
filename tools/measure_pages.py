@@ -13,6 +13,8 @@ from measure_workload import ROOT, canonical, coordinate, measure, packet, revis
 
 
 def trial(binary, root, data, limit, max_bytes):
+    if not __debug__:
+        raise RuntimeError("Python assertions are required")
     initial, update = data
     source, peer, full = (root / name for name in ("source", "peer", "fresh"))
     base, delta = root / "base", root / "delta"
@@ -33,11 +35,11 @@ def trial(binary, root, data, limit, max_bytes):
     def size():
         return sum(p.stat().st_size for p in source.iterdir())
 
-    def read(label, cut, query, after=None):
+    def read(label, cut, query, after=None, store=source):
         req = dict(op="page", cut=cut, query=query, after=after, limit=limit, max_bytes=max_bytes)
         path = root / "request"
         path.write_bytes(canonical(req))
-        raw = run(label, source, "event", "page", path)
+        raw = run(label, store, "event", "page", path)
         row = json.loads(raw)
         assert row["cut"] == cut and len(raw) <= max_bytes and len(row["items"]) <= limit
         assert row["next"] is None or (row["items"] and isinstance(row["next"], str) and row["next"])
@@ -49,7 +51,7 @@ def trial(binary, root, data, limit, max_bytes):
     receive("seed", peer, base, len(initial))
     disk = {"initial": size()}
     a = run_json("cut_a", source, "event", "cut")
-    assert a["events"] == len(initial)
+    assert type(a["events"]) is int and a["events"] == len(initial)
     disk["cut_a"] = size()
     assert run_json("repeat_a", source, "event", "cut") == a
     applied = root / "applied"
@@ -60,7 +62,7 @@ def trial(binary, root, data, limit, max_bytes):
     # checkpoint the complete interval before making any comparison reads.
     start = time.perf_counter_ns()
     b = run_json("cut_b", source, "event", "cut")
-    assert b["events"] - a["events"] == len(update)
+    assert type(b["events"]) is int and b["events"] - a["events"] == len(update)
     since = json.loads(applied.read_bytes())["cut"]
     pending = root / "pending"
     save_start = time.perf_counter_ns()
@@ -72,6 +74,8 @@ def trial(binary, root, data, limit, max_bytes):
         part = read(label, b["cut"], {"since": since}, cursor)
         # Each changed object contributes exactly one new head here.
         assert all(item["current"] is True for item in part["items"])
+        if not pages:
+            first_delta = part
         pages.append(stats[label])
         events.extend({"revision_id": item["revision_id"], "body": item["body"]}
                       for item in part["items"])
@@ -127,9 +131,12 @@ def trial(binary, root, data, limit, max_bytes):
     assert run_json("check", source, "store", "check")["events"] == b["events"]
     run("backup", source, "store", "backup", root / "backup")
     run("restore", root / "backup", "store", "restore", root / "restored")
-    run("rebuild", source, "store", "rebuild")
+    assert run_json("rebuild", source, "store", "rebuild") == {"code": "ok"}
     for store in (source, root / "restored"):
         assert run("verify_" + store.name, store, "event", "export") == exported
+        # A new capture could silently recreate a missing final boundary.
+        retained = read("saved_" + store.name, b["cut"], {"since": a["cut"]}, store=store)
+        assert canonical(retained) == canonical(first_delta)
         assert run_json("cut_" + store.name, store, "event", "cut") == b
     return dict(operations=stats, disk_bytes=disk, matches=len(matches),
                 first_returned=first, incoming_returned=links,

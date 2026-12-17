@@ -1,7 +1,7 @@
 use crate::error::StoreError;
 use crate::events;
 use crate::request::{invalid, nonempty, request};
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 use trail_model::valid_coordinate;
 
@@ -82,7 +82,11 @@ fn recorded(
     .map_err(StoreError::sqlite)
 }
 
-pub(crate) fn receipt(db: &Connection, authority: &str, raw: &[u8]) -> Result<Value, StoreError> {
+pub(crate) fn receipt(
+    db: &Transaction<'_>,
+    authority: &str,
+    raw: &[u8],
+) -> Result<Value, StoreError> {
     let value = request(raw, "receipt", &["op", "store_id", "caller", "request_id"])?;
     let body = value.as_object().ok_or_else(invalid)?;
     let store = nonempty(body, "store_id")?;

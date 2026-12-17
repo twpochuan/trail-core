@@ -2,7 +2,7 @@
 
 An exploration can succeed, fail, stall, be challenged, or become worth revisiting. Each path should remain readable at the revision and within the visibility scope in which it was recorded. A research tool can cite a test result and a release tool can use the same result as evidence. If the result changes, both tools can find the decisions that used it. Applications share revision identity, edge direction and observable results. Each application and its authority choose their own scoring, approval and notification rules.
 
-**Scope.** This document describes a proposed interoperable deployment. The [M1 contract](m1-contract.md) and [M2 implementation](m2-implementation-plan.md) define what works today. [M2.5](m2-5-hardening-plan.md) can test parts of the design with existing events and synthetic inputs. Select further work by the behavior a consumer needs. A second application can start with a single exchange.
+**Scope.** This document describes a proposed interoperable deployment. The [M1 contract](m1-contract.md) and [implementation roadmap](../ROADMAP.md) describe the current scope. The [M3 examples](m3-history-reads.md#what-can-a-new-reader-recover) exercise parts of this design with ordinary events and synthetic inputs. Select further work by the behavior a consumer needs. A second application can start with a single exchange.
 
 ## When to use each case
 
@@ -22,7 +22,7 @@ Report partial results at the scope tested. The [full conformance cases](#seven-
 
 ## Candidate cases for M3
 
-X8–X15 are optional design exercises for the [M3 read plan](m3-history-reads.md). They leave the X1–X7 interoperability criteria unchanged. Start with ordinary records, exact citations and isolated replays. Keep the application rules and expected answers with the test inputs. Identify any behavior that needs a new core guarantee.
+X8–X15 are design exercises for [M3](m3-history-reads.md). The [reference histories](../tests/history_reads.py), [reconstruction checks](../tests/reconstruction.py) and [workload measurements](workload.md#many-agents-sharing-evidence) cover selected examples. They leave the X1–X7 interoperability criteria unchanged. Start with ordinary records, exact citations and isolated replays. Keep the application rules and expected answers with the test inputs. Identify any behavior that needs a new core guarantee.
 
 ### X8. Independent agent observations
 

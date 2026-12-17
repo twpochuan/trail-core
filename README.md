@@ -105,7 +105,9 @@ An agent can keep reading an earlier view after another writer corrects a source
 
 New local stores use SQLite WAL. Use `init --journal delete` to select rollback journaling. In WAL mode an open snapshot can postpone checkpoint progress and allow the WAL file to grow. The store API can back up a consistent snapshot to a fresh destination and rebuild its derived indexes from immutable history. A backup includes the local authority, ref generations, receipts and retained event cuts.
 
-Both `init` and ordinary reads check the database version and authority before changing the journal. Unversioned stores from the first implementation migrate on open. For `unsupported_store_schema`, use a compatible version of trail. If a current store is missing its authority, events, refs or receipts, restore a complete backup. Rebuilding the indexes cannot recover those records.
+Both `init` and ordinary reads check the database version and authority before changing the journal. For an unversioned WP-01 store, [stop old writers](docs/recovery.md#upgrade-an-unversioned-store) before opening it. `init` and ordinary opens migrate it in place. `store restore` upgrades only the copy. `ref receipt` requires the current schema and refuses WP-01. For `unsupported_store_schema`, use a compatible version of trail.
+
+If a current store is missing its authority, events, refs or receipts, restore a complete backup. Rebuilding the indexes cannot recover those records.
 
 Use `trail store check` to compare the current store with a replay of its events and accepted requests. Use `trail store backup DIR` to take a verified snapshot. To rehearse recovery, run `trail --store DIR store restore FRESH_DIR` and keep the copy isolated. Both copies share an authority ID. Reconcile later writes before resuming publication. See the [recovery procedure](docs/recovery.md) for error codes and when to run `trail store rebuild`.
 
@@ -136,6 +138,8 @@ The coordinate report lists the object's current heads, exact review targets and
 A report reads each matching path once at the selected commit and compares the resulting tree entry with every historical pin. Rust callers receive `BriefFacts` from `Store::brief_for_path` and `Store::brief_for_object`. The snapshot holds heads, citations, unresolved coordinates, current reviews and anchors grouped by revision. Use `Store::get` for complete event bytes.
 
 For Rust clients, use `trail_model::parse_json`, `Coordinate::try_from` and `GitAnchor::try_from` directly for request validation. `Store::ingest_value` accepts locally constructed events. Use `Store::ingest` or `Store::import_packet` for external bytes so the decoder can check duplicate keys and the original number tokens.
+
+Two agents can cite the same old departure notice for different reasons. One never received the correction. The other received it and questioned it. The [reconstruction example](docs/m3-history-reads.md#what-can-a-new-reader-recover) shows which records let a new reader tell them apart.
 
 The [Git exchange walkthrough](docs/git-exchange.md) explores two independent proposals. Git merges their files cleanly. Trail still shows two heads, while the local ref keeps the original decision and its review remains discoverable.
 
@@ -169,4 +173,4 @@ Foundation runs on PRs and pushes to `main`. Run `python3 -B tests/release_cases
 
 [Local workload measurements](docs/workload.md) | [Failure recovery](docs/recovery.md#failure-boundaries) | [Offline proof scope](docs/lean.md)
 
-[Engineering roadmap](ROADMAP.md) | [M1 protocol contract (Draft 2)](docs/m1-contract.md) | [M2 implementation plan](docs/m2-implementation-plan.md) | [M2.5 hardening plan](docs/m2-5-hardening-plan.md) | [M3 history read plan](docs/m3-history-reads.md) | [Cross-application design](docs/cross-application.md) | [Lean model](proofs/TreeAdmission.lean) | [Architecture rules](cratelens.toml)
+[Engineering roadmap](ROADMAP.md) | [M1 protocol contract (Draft 2)](docs/m1-contract.md) | [M2 implementation plan](docs/m2-implementation-plan.md) | [M2.5 hardening plan](docs/m2-5-hardening-plan.md) | [M3 history reads](docs/m3-history-reads.md) | [Cross-application design](docs/cross-application.md) | [Lean model](proofs/TreeAdmission.lean) | [Architecture rules](cratelens.toml)

@@ -12,14 +12,14 @@ The [auditor](../tools/proof_audit.py) compiles with warnings as errors, checks 
 
 ## Local authority
 
-Natural numbers label identifiers. A coordinate retains both parts of the object key and the revision digest. A request ID pairs the caller and its token across all ref keys of a single authority. Assume well-formed requests, serialized steps, exact target availability and durable retention of accepted receipts. An absent target clears the ref. A fresh advance requires room below the wire limit. The model makes no assertion about process scheduling, authentication or recovery of lost receipts.
+Natural numbers label identifiers. A coordinate retains both parts of the object key and the revision digest. A request ID pairs the caller and its token across all ref keys of a single authority. Assume well-formed requests, serialized steps, exact target availability and durable retention of accepted receipts. An absent target clears the ref. A fresh advance requires room below the wire limit. The model makes no assertion about process scheduling, authentication or recovery of lost receipts. [Read-only inspection](recovery.md#inspect-a-lost-cas-reply) is exercised separately against SQLite.
 
 | Theorem | Production operation | A mismatch would be visible in |
 |---|---|---|
 | `stale_rejected` | [Ref CAS](../crates/trail-store/src/refs.rs) compares a fresh request with the current generation | The stale request in [the CAS trace](../fixtures/event-2-draft/cas/trace.json) |
 | `two_from_same_generation` | A second fresh writer cannot publish from the previous generation after the first succeeds | The two-process race in [check_cas](../tests/store_exchange.py) |
 | `replay_preserves_authority` | A matching receipt answers a retry even after the ref moves | Reopening before replaying B in the trace, and [adoption after import](../tests/real_handoff.py) |
-| `changed_intent_rejected` | Receipt lookup rejects reuse with a different key, expected generation or target | Request A sent to another key in the trace |
+| `changed_intent_rejected` | Ref CAS rejects reuse of a caller and request ID with a different key, expected generation or target | Request A sent to another key in the trace |
 | `clear_reclaim_and_replay` | Two distinct fresh requests clear and then reclaim, advancing twice. Replaying the clear leaves the entire later authority intact. | The B, C, B sequence with the generation-3 checkpoint in the trace |
 
 ## History and pins
