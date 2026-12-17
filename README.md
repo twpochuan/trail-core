@@ -143,7 +143,7 @@ The manual workflow packages four native targets from one verified commit on `ma
 
 ## Contributor checks
 
-Builds, tests and architecture checks use [Rust 1.100.1](rust-toolchain.toml). Run the commands below from the repository root so rustup selects the project toolchain.
+Builds, tests and architecture checks use [Rust 1.100.1](rust-toolchain.toml). Run the commands below from the repository root so rustup selects the project toolchain. CrateLens needs a Git checkout to count lines in tracked files.
 
 For architecture checks, install [CrateLens v0.2.0](https://github.com/twpochuan/cratelens/releases/tag/v0.2.0) for your host. Verify the archive against `SHA256SUMS` and put both `cratelens` and `cratelens-driver` from that archive together on `PATH`. Add the two extra components for the compiler driver.
 
