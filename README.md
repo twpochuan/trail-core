@@ -91,7 +91,7 @@ Read current heads using `event get ORIGIN ULID`. Add `--rev ID` for an immutabl
 
 **Before sharing a packet**, check that the recipient may see the entire event history, including earlier drafts. Import can change the current heads of an existing object. The receiving application decides which revisions to adopt and how to authenticate the recorded authors.
 
-An agent can keep reading an earlier view after another writer corrects a source. Use [`event cut` and `event page`](docs/event-pages.md) to retain the event set and limit each response by item count and encoded bytes. The same cut supports exact lookups, historical heads and incoming links.
+An agent can keep reading an earlier view after another writer corrects a source. Use [`event cut` and `event page`](docs/event-pages.md) to retain the event set and limit each response by item count and encoded bytes. The same cut supports exact lookups, historical heads and incoming links. To [catch up](docs/event-pages.md#catch-up-after-a-completed-read), request additions since the last completed cut and import the whole interval before advancing.
 
 `event export` reads the stored history without recomputing every revision ID. To verify the local history first, run `store check`. If writers may advance between commands, export from an isolated [verified snapshot](docs/recovery.md) to share exactly what was checked. Import validates the packet again at the receiver.
 
