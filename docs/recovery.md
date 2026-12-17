@@ -27,7 +27,11 @@ Backup and restore use the same verified copy operation. SQLite reads a consiste
 
 [Retained event cuts](event-pages.md#storage-and-trust) survive verified backups and index rebuilds. Their membership and boundaries cannot be inferred from the final graph. Compare a saved request against the restored copy before resuming. If its cut is unavailable, preserve the gap and start a fresh read. A packet import into a new authority cannot restore a cursor. Older schema-1 tools can copy the optional tables but cannot verify the captured history. Run the current check on the restored copy before relying on a saved cut. When [applying additions](event-pages.md#catch-up-after-a-completed-read), keep the last applied source cut A and the pending upper source cut B with the replica until the import succeeds and the checkpoint advances. Both tokens come from the source. After a lost reply, replay exactly that interval or start over in a fresh replica. A page cursor alone cannot establish what the replica has committed.
 
-Opening a recognized WP-01 store normally migrates it, including on `store check`. To preserve an original archive, use `store restore` first. The copy operation opens the source read-only and migrates the isolated copy. Unknown schema versions are rejected.
+## Upgrade an unversioned store
+
+**Stop WP-01 writers before migration.** Preserve the original database and its journal files. Opening a recognized WP-01 store normally migrates it, including on `store check`. Use `store restore` first with a fresh, isolated destination. It opens the source read-only and migrates only the copy. Keep obsolete writers away from the new path. Check the copy with the current CLI and compare exact revisions and lookups before resuming with the new writer. Receipt inspection refuses an unversioned store. Unknown schema versions are rejected.
+
+In the [local rehearsal](conformance.md#rehearse-an-upgrade), the WP-01 executable at `dd4ac82` could still read D1 and successfully insert S1 into an upgraded disposable copy. The alias lookup for `notes` missed S1. The current `store check` returned `index_mismatch`. After rebuilding, the alias resolved to S1 and both the earlier cut and exact revision bytes were intact. If an obsolete writer may have run, stop publication and preserve the affected files. Follow the diagnosis below before considering repair.
 
 ## Diagnose a failed check
 
@@ -50,6 +54,8 @@ A failure exits nonzero with a JSON `code` and diagnostic on stderr. A stopped c
 | `unsupported_store_schema`, `backup_exists` | Use a reader for that version or choose a fresh destination respectively. |
 
 ## Before resuming publication
+
+Check permissions on the destination directory, database and any WAL or shared-memory files. A successful `store check` can coexist with read-only `-wal` or `-shm` files that prevent writing. Keep the files together. Never delete live side files to resolve a permissions problem.
 
 The snapshot retains the same authority. If generation 1 was backed up and the live writer cleared the ref at generation 2 afterward, the restored writer could issue a conflicting generation 2. Retire the old writer. Compare the backup with the last confirmed generations, receipts and any later effects. Prefer a newer verified snapshot when available. Reconcile later operations in their original order with the application owner. If any interval is unknown, keep the restore isolated. For a writable peer, initialize a fresh store and import only permitted events.
 
@@ -88,13 +94,16 @@ trail store check > "$work/authority"
 jq --slurpfile db "$work/authority" '{op:"receipt",store_id:$db[0].store_id,caller,request_id}' \
   "$claim" > "$work/query"
 trail event ingest fixtures/event-2-draft/valid/D1.json
-trail ref receipt "$work/query" | jq -e 'has("receipt") and .receipt == null'
+trail ref receipt "$work/query" > "$work/reply"
+jq -se 'length == 1 and (.[0] | has("receipt") and .receipt == null)' "$work/reply"
 trail ref cas "$claim" > /dev/null
 jq '.request_id="B" | .expected_generation=1 | .target=null' "$claim" > "$work/clear"
 trail ref cas "$work/clear"
-trail ref receipt "$work/query" | jq -e --slurpfile claim "$claim" \
-  '.receipt.intent == $claim[0] and .receipt.reply.generation == 1'
-trail ref get refs/work/restore | jq -e '.generation == 2 and .target == null'
+trail ref receipt "$work/query" > "$work/reply"
+jq -se --slurpfile claim "$claim" \
+  'length == 1 and .[0].receipt.intent == $claim[0] and .[0].receipt.reply.generation == 1' "$work/reply"
+trail ref get refs/work/restore > "$work/current"
+jq -se 'length == 1 and (.[0] | .generation == 2 and has("target") and .target == null)' "$work/current"
 )
 ```
 

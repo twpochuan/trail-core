@@ -93,19 +93,23 @@ Read current heads using `event get ORIGIN ULID`. Add `--rev ID` for an immutabl
 
 An agent can keep reading an earlier view after another writer corrects a source. Use [`event cut` and `event page`](docs/event-pages.md) to retain the event set and limit each response by item count and encoded bytes. The same cut supports exact lookups, historical heads and incoming links. To [catch up](docs/event-pages.md#catch-up-after-a-completed-read), request additions since the last completed cut and import the whole interval before advancing.
 
-`event export` reads the stored history without recomputing every revision ID. To verify the local history first, run `store check`. If writers may advance between commands, export from an isolated [verified snapshot](docs/recovery.md) to share exactly what was checked. Import validates the packet again at the receiver.
-
 ### Keep local history safe
+
+**Before opening an unversioned WP-01 store, [stop old writers and preserve the original](docs/recovery.md#upgrade-an-unversioned-store).** `init`, `store check` and ordinary reads migrate it in place. Use `store restore` to upgrade only a copy. `ref receipt` requires the current schema and refuses WP-01.
+
+`event export` reads the stored history without recomputing every revision ID. To verify the local history first, run `store check`. If writers may advance between commands, export from an isolated [verified snapshot](docs/recovery.md) to share exactly what was checked. Import validates the packet again at the receiver.
 
 `trail init` creates `.trail/store/.gitignore` with a single `*` rule for the default store under the current directory. This includes `--store .trail/store`, `--store ./.trail/store` and the corresponding absolute path. Existing ignore files are preserved. If you have your own rules or use a custom directory, verify that they cover the database and its journal files. Commit only `.trail/repo-id` to share the repository identity.
 
-**Upgrading an existing store?** Run `trail init` once from the same directory to add a missing ignore file. Ordinary reads and writes do not install it. Check `git status --short -- .trail/store` and `git ls-files -- .trail/store` before committing. An ignore rule cannot untrack a database or remove it from Git history.
+For a default store already on the current schema, run `trail init` once from the same directory to add a missing ignore file. Ordinary reads and writes do not install it. Check `git status --short -- .trail/store` and `git ls-files -- .trail/store` before committing. An ignore rule cannot untrack a database or remove it from Git history.
 
 **Git cleanup can delete local history.** Preview ignored files with `git clean -ndX`. A cleanup that removes ignored files can delete the entire store, including local refs and receipts. For long-lived data, use `--store` with a directory outside the checkout and keep a complete backup. An event export alone omits local authority state.
 
 New local stores use SQLite WAL. Use `init --journal delete` to select rollback journaling. In WAL mode an open snapshot can postpone checkpoint progress and allow the WAL file to grow. The store API can back up a consistent snapshot to a fresh destination and rebuild its derived indexes from immutable history. A backup includes the local authority, ref generations, receipts and retained event cuts.
 
-Both `init` and ordinary reads check the database version and authority before changing the journal. Unversioned stores from the first implementation migrate on open. For `unsupported_store_schema`, use a compatible version of trail. If a current store is missing its authority, events, refs or receipts, restore a complete backup. Rebuilding the indexes cannot recover those records.
+Both `init` and ordinary reads check the database version and authority before changing the journal. For `unsupported_store_schema`, use a compatible version of trail.
+
+If a current store is missing its authority, events, refs or receipts, restore a complete backup. Rebuilding the indexes cannot recover those records.
 
 Use `trail store check` to compare the current store with a replay of its events and accepted requests. Use `trail store backup DIR` to take a verified snapshot. To rehearse recovery, run `trail --store DIR store restore FRESH_DIR` and keep the copy isolated. Both copies share an authority ID. Reconcile later writes before resuming publication. See the [recovery procedure](docs/recovery.md) for error codes and when to run `trail store rebuild`.
 
@@ -136,6 +140,8 @@ The coordinate report lists the object's current heads, exact review targets and
 A report reads each matching path once at the selected commit and compares the resulting tree entry with every historical pin. Rust callers receive `BriefFacts` from `Store::brief_for_path` and `Store::brief_for_object`. The snapshot holds heads, citations, unresolved coordinates, current reviews and anchors grouped by revision. Use `Store::get` for complete event bytes.
 
 For Rust clients, use `trail_model::parse_json`, `Coordinate::try_from` and `GitAnchor::try_from` directly for request validation. `Store::ingest_value` accepts locally constructed events. Use `Store::ingest` or `Store::import_packet` for external bytes so the decoder can check duplicate keys and the original number tokens.
+
+Two agents can cite the same old departure notice for different reasons. One never received the correction. The other received it and questioned it. The [reconstruction example](docs/m3-history-reads.md#what-can-a-new-reader-recover) shows which records let a new reader tell them apart.
 
 The [Git exchange walkthrough](docs/git-exchange.md) explores two independent proposals. Git merges their files cleanly. Trail still shows two heads, while the local ref keeps the original decision and its review remains discoverable.
 
@@ -169,4 +175,4 @@ Foundation runs on PRs and pushes to `main`. Run `python3 -B tests/release_cases
 
 [Local workload measurements](docs/workload.md) | [Failure recovery](docs/recovery.md#failure-boundaries) | [Offline proof scope](docs/lean.md)
 
-[Engineering roadmap](ROADMAP.md) | [M1 protocol contract (Draft 2)](docs/m1-contract.md) | [M2 implementation plan](docs/m2-implementation-plan.md) | [M2.5 hardening plan](docs/m2-5-hardening-plan.md) | [M3 history read plan](docs/m3-history-reads.md) | [Cross-application design](docs/cross-application.md) | [Lean model](proofs/TreeAdmission.lean) | [Architecture rules](cratelens.toml)
+[Engineering roadmap](ROADMAP.md) | [M1 protocol contract (Draft 2)](docs/m1-contract.md) | [M2 implementation plan](docs/m2-implementation-plan.md) | [M2.5 hardening plan](docs/m2-5-hardening-plan.md) | [M3 history reads](docs/m3-history-reads.md) | [Cross-application design](docs/cross-application.md) | [Lean model](proofs/TreeAdmission.lean) | [Architecture rules](cratelens.toml)
