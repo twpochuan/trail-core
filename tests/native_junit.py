@@ -20,14 +20,20 @@ def write_junit(suite, classname, completed):
             return
         ElementTree.SubElement(root, "testcase", classname=classname, name=name)
     data = ElementTree.tostring(root, encoding="utf-8", xml_declaration=True)
+    report = Path(directory) / f"{suite}.xml"
     try:
-        with (Path(directory) / f"{suite}.xml").open("xb") as output:
+        with report.open("xb") as output:
             output.write(data)
         # A file can exist even if close failed. Issue the digest only after success.
         digest = hashlib.sha256(data).hexdigest()
         if step := os.environ.get("GITHUB_OUTPUT"):
-            with open(step, "a", encoding="utf-8") as outputs:
-                print(f"{suite}_sha256={digest}", file=outputs)
+            try:
+                with open(step, "a", encoding="utf-8") as outputs:
+                    print(f"{suite}_sha256={digest}", file=outputs)
+            except OSError:
+                # A failed close can leave a readable digest. Withdraw our file.
+                report.unlink()
+                raise
     except OSError as error:
         print(f"JUnit {suite} unavailable: {type(error).__name__}", file=sys.stderr)
         return

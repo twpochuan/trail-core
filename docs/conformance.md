@@ -46,7 +46,7 @@ Foundation keeps the native commands and their exit codes authoritative. The Lin
 
 The job uploads `wire.xml`, `history.xml` and a producer-generated `map.json` as `native-linux-x64-<run>-<attempt>` for seven days. Only case identities and digests belong in the reports and map. No second test pass or Keelume installation is required in CI.
 
-For an observation, verify the repository, workflow, event, run, attempt, numeric job ID and final native results first. Require one successful Linux x64 job with the expected compiler, default features, debug CLI, both original exit codes zero and successful upload. Match its checkout to the tested commit, the artifact ID and ZIP digest to GitHub, and the three original files to the logged SHA-256 values. Discard incomplete batches. Never reconstruct the map or substitute a different attempt.
+For an observation, verify the repository, workflow, event, run, attempt, numeric job ID and final native results first. Require one successful Linux x64 job with the expected compiler, default features, debug CLI, both original exit codes zero and successful upload. Match its checkout to the tested commit, the artifact ID and ZIP digest to GitHub, and the three original files to the logged SHA-256 values. Require both scripts' digest lines to agree with the final files. Discard incomplete batches and any batch with an unavailable report or conflicting diagnostics. Never reconstruct the map or substitute a different attempt.
 
 Use the accepted base and the actual tested commit. For a PR, verify the merge commit's parents are the base and the submitted head, in order. For a push, use its own checkout and reports. Review the [committed policy](../.keelume/keelume.toml) and [case lists](../.keelume/invariants/) independently, especially on first adoption. With [Keelume 4.0.1](https://github.com/twpochuan/keelume/releases/tag/v4.0.1) and the verified directory in `REPORTS`, retain each command's output and exit code separately.
 
@@ -57,7 +57,7 @@ keelume check --base "$BASE" --head "$TESTED" --format json \
   --evidence "history_linux_x64=$REPORTS/history.xml"
 ```
 
-Follow `requirements[].matches[].input_index` to the check and digest in `inputs`. Review gaps, removals, statement changes and `unlisted_failures` even when the reported cases pass. Exit 3 gives no verdict. A passing report cannot establish assertion strength, fixture content or coverage on other platforms. This observation has no role in merge or release selection. Reverting the observation commit removes the policy and reporting while retaining native coverage checks.
+Follow `requirements[].matches[].input_index` to the check and digest in `inputs`. Review gaps, removals and statement changes. Reject any batch with `unlisted_failures` even when the reported cases pass. Exit 3 gives no verdict. A passing report cannot establish assertion strength, fixture content or coverage on other platforms. This observation has no role in merge or release selection. Revert the observation changes together to remove the policy and reporting while retaining native coverage checks.
 
 ## Full exports as a reference for future paging
 
