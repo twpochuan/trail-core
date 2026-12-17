@@ -8,7 +8,7 @@ import tempfile
 from event_changes import changes
 from event_pages import capture, expected, page, request, traverse
 from history_reads import correction, deliver
-from store_exchange import accept, canonical, coordinate, fixture, response, revision
+from store_exchange import accept, canonical, coordinate, fixture, packet, response, revision
 from wire_fixtures import Client, FIXTURES, load_json
 
 
@@ -99,20 +99,31 @@ def rehearse(args, root, mode):
     old.run("store", "rebuild")
     copy = root / f"old-backup-{mode}"
     old.run("store", "backup", copy)
-    full = old.run("event", "export")
+    # Packet members may be serialized in a different order by another
+    # build. Array order, revision IDs and exact event bytes must survive.
+    bodies = sorted(first + second + [later], key=revision)
+    full = canonical(packet(*bodies))
+    assert canonical(response(old, "event", "export")) == full
     c = capture(now, 7)
     for reader in (now, Client(args.bin, copy)):
-        assert response(reader, "store", "check")["events"] == 7
+        assert response(reader, "store", "check") == dict(
+            code="ok", store_id=authority, events=7, refs=1, receipts=2)
         reader.run("store", "rebuild")
         assert traverse(reader, {**start, "after": cursor}) == questions[1:]
         assert traverse(reader, changes(a, b, after=part["next"])) == expected(second)[1:]
         assert capture(reader, 7) == c
         assert traverse(reader, changes(b, c)) == expected([later])
-        assert reader.run("event", "export") == full
-        assert response(reader, "ref", "receipt", "-", body=query)["receipt"] == {"intent": claim, "reply": reply}
+        assert canonical(response(reader, "event", "export")) == full
+        for body in bodies:
+            assert reader.read(body, revision(body)) == canonical(body) + b"\n"
+        assert response(reader, "ref", "get", claim["ref_key"]) == cleared
+        for intent, result in ((claim, reply), (clear, cleared)):
+            lookup = {**query, "request_id": intent["request_id"]}
+            receipt = response(reader, "ref", "receipt", "-", body=lookup)["receipt"]
+            assert canonical(receipt) == canonical({"intent": intent, "reply": result})
     assert capture(fixed, 7) == c
     assert traverse(delta, changes(b, c)) == expected([later])
-    assert old.run("event", "export") == full
+    assert canonical(response(old, "event", "export")) == full
 
 
 if __name__ == "__main__":

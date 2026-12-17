@@ -79,9 +79,9 @@ python3 -B tests/read_upgrade.py --bin target/debug/trail \
 | Before M3 `99eae3b` | Create a schema-1 store and an accepted request. This build rejects `event cut`. It can still add events, replay a receipt and copy retained cuts without validating them. |
 | Fixed pages `6d61f13` | Pause a question query. Reject the newer interval query. |
 | Intervals `2aee76e` | Capture additions, pause between two change pages and reject the newer receipt command. |
-| Current checkout | Read the original accepted intent after clearing the ref. The clear leaves the event cut unchanged. After a later write and a rebuild by the older schema-1 binary, verify both the live store and its backup. Resume both cursors, compare the remaining events, check the subsequent interval and compare exports. |
+| Current checkout | Read the original accepted intent after clearing the ref. The clear leaves the event cut unchanged. After a later write and a rebuild by the older schema-1 binary, verify both the live store and its backup. Resume both cursors, check the subsequent interval, verify the cleared ref and both receipts, and read all seven revisions by their original coordinates. |
 
-The schema-1 sequence runs with WAL and rollback journals. These examples cover selected commits and a single writer at a time. Protect the original and verify the restored copy before any real transition. A successful reopen by an older executable says little about the indexes or cuts it maintains.
+The schema-1 sequence starts with WAL and rollback journals in separate runs. A backup can use a different journal. Compare exports by digest order, revision IDs and canonical content. JSON object member order in a packet can differ across builds. Exact reads must return identical canonical event bytes. These examples cover selected commits and a single writer at a time. Protect the original and verify the restored copy before any real transition. A successful reopen by an older executable says little about the indexes or cuts it maintains.
 
 ## Optional Linux x64 evidence
 

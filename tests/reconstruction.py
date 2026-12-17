@@ -75,13 +75,11 @@ def data(body):
     return body["annotations"]["example/data"]
 
 
-def rerun(index, body):
-    # This deterministic application understands one execution environment.
-    # It has no fallback to the recorded output or to another rule revision.
-    inputs = [index.get(canonical(roles(body)[name])) for name in ("baseline", "rule", "supplied")]
-    if None in inputs:
+def rerun(state, rule, notice):
+    # Only the pinned inputs reach the routing rule. A recorded result
+    # cannot substitute for a missing input.
+    if state is None or rule is None or notice is None:
         return None
-    state, rule, notice = inputs
     assert data(state)["environment"] == 1
     action = data(rule)[data(state)["east"]]
     return notice["text"] if action == "notice" else action
@@ -101,10 +99,10 @@ def reconstruct(rows):
             plans[body["origin"]["actor_id"]] = body
         if body["kind"] == "example/delivery":
             delivered[data(body)["recipient"]] = roles(body)
-        if body["kind"] == "example/execution":
-            runs.append((body, rerun(index, body)))
-        if body["kind"] == "example/simulation":
-            trials.append((body, rerun(index, body)))
+        if body["kind"] in ("example/execution", "example/simulation"):
+            inputs = [index.get(canonical(roles(body)[key])) for key in ("baseline", "rule", "supplied")]
+            results = runs if body["kind"] == "example/execution" else trials
+            results.append((body, rerun(*inputs)))
     return plans, delivered, runs, trials
 
 
@@ -180,6 +178,12 @@ def observe(client, cut, r, missing):
 
 def replay(binary, root):
     r = records()
+    # A conflicting report must not change what the pinned inputs predict.
+    disputed = {**r["run"], "text": "East"}
+    alternate = [disputed if name == "run" else body for name, body in r.items()]
+    _, _, runs, _ = reconstruct(expected(alternate))
+    assert runs == [(disputed, "West")]
+
     sender = init(binary, root / "publisher")
     deliver(sender, list(r.values()), len(r))
     exported = response(sender, "event", "export")
