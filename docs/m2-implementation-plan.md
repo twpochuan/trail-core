@@ -31,7 +31,11 @@ Run formatting and Clippy with the pinned Rust toolchain. Exercise the workspace
 
 ### Production architecture rules
 
-From the repository root, run `cratelens check --config cratelens.toml --strict-waivers` with the released version pinned by Foundation. CrateLens checks dependency direction, module cycles, model independence from `std`, FFI, unused code and SQLite exposure in public signatures in both profiles. Cargo manifests own dependency details. Each crate uses `#![forbid(unsafe_code)]`. [CrateLens configuration](../cratelens.toml)
+After [installing CrateLens](../README.md#contributor-checks), run `python3 -B tools/check.py` from the repository root. The [architecture rules](../cratelens.toml) check both dev and release builds for dependency direction, module cycles, model independence from `std`, FFI and unused production code. Cargo manifests own dependency details. Each crate uses `#![forbid(unsafe_code)]`.
+
+Within the workspace, only `trail_store` may reference SQLite directly. Its public API must keep SQLite types private, including through aliases and hidden exports. Only `trail::git_tree` may use `std::process::Command`, keeping Git invocation and checkout isolation together.
+
+Production code constructs `Event` in `trail_model::event::decode_value` after validation. One store test helper constructs synthetic events to exercise cycles and conflicting bytes under the same revision ID. CrateLens checks construction sites in the selected builds. Later field mutations and platform branches excluded from those builds fall outside this check. Protocol tests still need to verify validation and revision hashing.
 
 ## Production work packages
 

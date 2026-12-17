@@ -11,6 +11,11 @@ import tarfile
 import tempfile
 import zipfile
 
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
+
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
@@ -41,6 +46,9 @@ def receive(args, root):
         if (snapshot.pax_headers.get("comment") != args.source_commit
                 or digest(snapshot.extractfile("Cargo.lock").read()) != source["lockfile_sha256"]):
             raise ValueError("Unexpected source archive or Cargo.lock")
+        channel = tomllib.load(snapshot.extractfile("rust-toolchain.toml"))["toolchain"]["channel"]
+        if f"release: {channel}" not in report["builder"]["rustc"].splitlines():
+            raise ValueError(f"Manifest compiler differs from the source pin for Rust {channel}")
         license_text = snapshot.extractfile("LICENSE").read()
     windows = os.name == "nt"
     exe = "trail.exe" if windows else "trail"
