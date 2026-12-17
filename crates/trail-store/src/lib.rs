@@ -167,6 +167,20 @@ impl Store {
         refs::get(&self.connection, key)
     }
 
+    /// Inspect an accepted request at a named authority without migrating
+    /// the store or attempting CAS. A missing receipt is local to this copy.
+    pub fn read_ref_receipt(dir: &Path, request: &[u8]) -> Result<Value, StoreError> {
+        let mut db = read_only(dir)?;
+        let tx = db.transaction().map_err(StoreError::sqlite)?;
+        if !schema::current_schema(&tx)? {
+            return Err(StoreError::new(
+                "unsupported_store_schema",
+                "Receipt lookup requires an initialized store with local refs",
+            ));
+        }
+        refs::receipt(&tx, &schema::current_authority(&tx)?, request)
+    }
+
     pub fn ref_cas(&mut self, request: &[u8]) -> Result<Value, StoreError> {
         refs::cas(&mut self.connection, request)
     }
@@ -180,11 +194,7 @@ impl Store {
     /// Back up or restore a store without opening the source for writes.
     /// A recognized legacy schema is upgraded only in the new copy.
     pub fn copy_verified(source: &Path, destination: &Path) -> Result<Value, StoreError> {
-        let db = Connection::open_with_flags(
-            source.join("trail.sqlite3"),
-            OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .map_err(StoreError::sqlite)?;
+        let db = read_only(source)?;
         schema::current_schema(&db)?;
         recovery::backup(&db, destination)
     }
@@ -218,6 +228,11 @@ impl Store {
     ) -> Result<(), StoreError> {
         refs::resolve_target(&self.connection, origin, object, revision)
     }
+}
+
+fn read_only(dir: &Path) -> Result<Connection, StoreError> {
+    Connection::open_with_flags(dir.join("trail.sqlite3"), OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(StoreError::sqlite)
 }
 
 fn connect(dir: &Path, flags: OpenFlags) -> Result<Connection, StoreError> {

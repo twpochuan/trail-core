@@ -26,6 +26,8 @@ Use [cas/trace.json](../fixtures/event-2-draft/cas/trace.json) with a fresh auth
 
 At `before_race`, send both `race.requests` concurrently. Preserve request order in the reply array regardless of completion order. The replies and observed final ref must jointly match one entry in `race.outcomes`. Retry the winning request after reopening. Its original reply and the final ref must both remain unchanged.
 
+For a [receipt inspection](recovery.md#inspect-a-lost-cas-reply), keep the expected authority ID and the caller and request ID from the original CAS. An accepted request returns its intent and reply even after another update. Rejecting a fresh request creates no receipt. After `request_id_conflict`, lookup returns the earlier accepted intent and reply for that caller and ID. The [receipt group](../tests/store_exchange.py) checks these cases under both journal modes.
+
 ## Run locally
 
 The first two commands use Python alone. The exchange generator emits one packet, delivery batches and expected observations for an independent implementation. The CLI runs use disposable stores. Git comparisons require full history and Git with `--no-lazy-fetch`.

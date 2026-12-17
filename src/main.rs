@@ -35,6 +35,7 @@ impl From<StoreError> for Failure {
     fn from(error: StoreError) -> Self {
         match error.code() {
             "invalid_request"
+            | "authority_mismatch"
             | "request_id_conflict"
             | "generation_conflict"
             | "target_not_found"
@@ -150,6 +151,14 @@ fn run(args: Options, output: &mut impl Write) -> Result<(), Failure> {
             Store::open(&args.store)?.lookup_alias(&input::read_input(&file)?)?
         )?,
         Command::RefGet(key) => writeln!(output, "{}", Store::open(&args.store)?.ref_get(&key)?)?,
+        Command::RefReceipt(file) => {
+            let request = input::read_input(&file)?;
+            writeln!(
+                output,
+                "{}",
+                Store::read_ref_receipt(&args.store, &request)?
+            )?;
+        }
         Command::RefCas(file) => writeln!(
             output,
             "{}",

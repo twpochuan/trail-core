@@ -50,7 +50,7 @@ Alex records a decision about a file. Blair reviews that revision. From Alex's c
 | P0 | M3-C. Discover changes and resume | Compare catch-up with full replay. Where ordered history is promised, verify each retained commit as well. After a gap or divergent restore, rebuild from a fresh baseline and identify any lost coverage. |
 | P0 | M3-D. Measure shared and individual histories | Start [synthetic workloads](docs/workload.md#many-agents-sharing-evidence) early. Measure exact reads, incoming citations, updates and recovery before choosing batch APIs, indexes or storage changes. |
 | P0 | M3-E. Check compatibility and reconstruction | Replay [published formats](docs/conformance.md#read-and-write-matrix) at original coordinates. Test upgrades, saved positions and reconstruction from the inputs each reader is allowed to use. |
-| P1 | Evaluate two independent additions | [Keep single-pin reads for now](docs/catch-up-cost.md#should-exact-reads-be-batched). Check whether an authorized caller can investigate a lost reply without attempting a write. |
+| P1 | Evaluate two independent additions | [Keep single-pin reads for now](docs/catch-up-cost.md#should-exact-reads-be-batched). An authorized caller can [inspect a lost CAS reply](docs/recovery.md#inspect-a-lost-cas-reply) without attempting a write. |
 
 Use the [two-reader exercise](docs/m3-history-reads.md#two-readers-one-correction) and [incremental checks](tests/event_changes.py) as controls for measurement and compatibility. Cursors remain opaque to callers.
 

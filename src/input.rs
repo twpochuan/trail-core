@@ -22,6 +22,7 @@ Commands:
   event incoming ORIGIN ULID --rev ID  Find relationships targeting a revision
   alias lookup FILE|-               Resolve an exact string annotation
   ref get KEY                       Read the local ref generation and target
+  ref receipt FILE|-                Look up an accepted request without retrying it
   ref cas FILE|-                    Apply or replay a conditional ref update
   repo init UUID                    Write a Git repository identity declaration
   brief source|decide|review FILE|- Publish a source, decision or attributed review
@@ -73,6 +74,7 @@ pub(crate) enum Command {
     Incoming(String, String, String),
     Alias(OsString),
     RefGet(String),
+    RefReceipt(OsString),
     RefCas(OsString),
     Ingest(OsString),
     Get {
@@ -179,6 +181,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options,
         }
         [group, op, file] if group == "alias" && op == "lookup" => Command::Alias(file.clone()),
         [group, op, key] if group == "ref" && op == "get" => Command::RefGet(text(key)?),
+        [group, op, file] if group == "ref" && op == "receipt" => Command::RefReceipt(file.clone()),
         [group, op, file] if group == "ref" && op == "cas" => Command::RefCas(file.clone()),
         [group, op, file] if group == "event" && op == "ingest" => Command::Ingest(file.clone()),
         [group, op, origin, object, flag, revision]
