@@ -85,8 +85,14 @@ def interrupted(binary, root):
     # Simulate a rejected import, then a lost success reply. Each attempt
     # starts from the last durable cut, even after the sender advances.
     pending = root / "pending"
+
+    def pending_batch():
+        lower = position.read_text(encoding="ascii")
+        upper = pending.read_text(encoding="ascii")
+        return stage(sender, changes(lower, upper))
+
     checkpoint(pending, b)
-    batch = stage(sender, changes(position.read_text(encoding="ascii"), b))
+    batch = pending_batch()
     assert batch == packet(r["Q3"], r["E2"])
     missing = {**later, "parents": ["sha256:" + "0" * 64]}
     bad = packet(r["Q3"], r["E2"], missing)
@@ -97,14 +103,14 @@ def interrupted(binary, root):
     assert response(fresh, "event", "export") == packet()
     publish(receiver, batch, 2)
     assert position.read_bytes() == before and receiver.run("event", "export") == baseline
-    retry = changes(position.read_text(encoding="ascii"), pending.read_text(encoding="ascii"))
-    publish(receiver, stage(sender, retry), 0)
+    publish(receiver, pending_batch(), 0)
     pending.replace(position)
     assert position.read_text(encoding="ascii") == b
     receiver.run("store", "rebuild")
     verify(receiver, r, labels + answers["B"]["batch"], answers["B"])
-    publish(receiver, stage(sender, changes(position.read_text(encoding="ascii"), c)), 1)
-    checkpoint(position, c)
+    checkpoint(pending, c)
+    publish(receiver, pending_batch(), 1)
+    pending.replace(position)
     assert position.read_text(encoding="ascii") == c
     assert receiver.run("event", "export") == sender.run("event", "export")
 

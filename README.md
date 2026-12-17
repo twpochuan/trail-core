@@ -93,19 +93,21 @@ Read current heads using `event get ORIGIN ULID`. Add `--rev ID` for an immutabl
 
 An agent can keep reading an earlier view after another writer corrects a source. Use [`event cut` and `event page`](docs/event-pages.md) to retain the event set and limit each response by item count and encoded bytes. The same cut supports exact lookups, historical heads and incoming links. To [catch up](docs/event-pages.md#catch-up-after-a-completed-read), request additions since the last completed cut and import the whole interval before advancing.
 
-`event export` reads the stored history without recomputing every revision ID. To verify the local history first, run `store check`. If writers may advance between commands, export from an isolated [verified snapshot](docs/recovery.md) to share exactly what was checked. Import validates the packet again at the receiver.
-
 ### Keep local history safe
+
+**Before opening an unversioned WP-01 store, [stop old writers and preserve the original](docs/recovery.md#upgrade-an-unversioned-store).** `init`, `store check` and ordinary reads migrate it in place. Use `store restore` to upgrade only a copy. `ref receipt` requires the current schema and refuses WP-01.
+
+`event export` reads the stored history without recomputing every revision ID. To verify the local history first, run `store check`. If writers may advance between commands, export from an isolated [verified snapshot](docs/recovery.md) to share exactly what was checked. Import validates the packet again at the receiver.
 
 `trail init` creates `.trail/store/.gitignore` with a single `*` rule for the default store under the current directory. This includes `--store .trail/store`, `--store ./.trail/store` and the corresponding absolute path. Existing ignore files are preserved. If you have your own rules or use a custom directory, verify that they cover the database and its journal files. Commit only `.trail/repo-id` to share the repository identity.
 
-**Upgrading an existing store?** Run `trail init` once from the same directory to add a missing ignore file. Ordinary reads and writes do not install it. Check `git status --short -- .trail/store` and `git ls-files -- .trail/store` before committing. An ignore rule cannot untrack a database or remove it from Git history.
+For a default store already on the current schema, run `trail init` once from the same directory to add a missing ignore file. Ordinary reads and writes do not install it. Check `git status --short -- .trail/store` and `git ls-files -- .trail/store` before committing. An ignore rule cannot untrack a database or remove it from Git history.
 
 **Git cleanup can delete local history.** Preview ignored files with `git clean -ndX`. A cleanup that removes ignored files can delete the entire store, including local refs and receipts. For long-lived data, use `--store` with a directory outside the checkout and keep a complete backup. An event export alone omits local authority state.
 
 New local stores use SQLite WAL. Use `init --journal delete` to select rollback journaling. In WAL mode an open snapshot can postpone checkpoint progress and allow the WAL file to grow. The store API can back up a consistent snapshot to a fresh destination and rebuild its derived indexes from immutable history. A backup includes the local authority, ref generations, receipts and retained event cuts.
 
-Both `init` and ordinary reads check the database version and authority before changing the journal. For an unversioned WP-01 store, [stop old writers](docs/recovery.md#upgrade-an-unversioned-store) before opening it. `init` and ordinary opens migrate it in place. `store restore` upgrades only the copy. `ref receipt` requires the current schema and refuses WP-01. For `unsupported_store_schema`, use a compatible version of trail.
+Both `init` and ordinary reads check the database version and authority before changing the journal. For `unsupported_store_schema`, use a compatible version of trail.
 
 If a current store is missing its authority, events, refs or receipts, restore a complete backup. Rebuilding the indexes cannot recover those records.
 

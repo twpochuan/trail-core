@@ -190,7 +190,15 @@ def replay(binary, root):
         assert runs == [(disputed, predicted)]
 
     sender = init(binary, root / "publisher")
-    deliver(sender, list(r.values()), len(r))
+    # The original plans precede the correction, which precedes the forecast.
+    first = [r[name] for name in ("N1", "A0", "B0", "C0")]
+    deliver(sender, first, 4)
+    original = capture(sender, 4)
+    deliver(sender, [r["N2"]], 1)
+    corrected = capture(sender, 5)
+    deliver(sender, list(r.values()), len(r) - 5)
+    assert at(sender, original) == expected(first)
+    assert at(sender, corrected) == expected(first, [r["N2"]])
     exported = response(sender, "event", "export")
     assert canonical(exported) == canonical(packet(*sorted(r.values(), key=revision)))
     for name, missing in (("all", set()), ("no-rule", {"rule", "later"}), ("no-run", {"run"}),
@@ -198,6 +206,7 @@ def replay(binary, root):
         reader = init(binary, root / name)
         withheld = {revision(r[key]) for key in missing}
         allowed = [item["body"] for item in exported["events"] if item["revision_id"] not in withheld]
+        # Each recipient makes one capture, independent of the sender's boundaries.
         deliver(reader, allowed[::-1], len(allowed))
         cut = capture(reader, len(allowed))
         observe(reader, cut, r, missing)

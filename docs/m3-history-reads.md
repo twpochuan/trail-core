@@ -55,7 +55,7 @@ The [page contract](event-pages.md#request-and-response) covers these cases for 
 
 ### Catch up and resume
 
-The [interval query](event-pages.md#catch-up-after-a-completed-read) uses the same page limits. The [reference consumer](../tests/event_changes.py) saves the upper cut after one atomic import. It stages the whole interval in memory for a private replica. It can replay an accepted interval if its checkpoint still describes the earlier state.
+The [interval query](event-pages.md#catch-up-after-a-completed-read) uses the same page limits. In the [interruption example](../tests/event_changes.py), the consumer saves each pending interval's upper cut alongside the applied position before attempting the import. It stages the whole interval in memory for a private replica. Only a successful atomic import advances the applied position. If the reply is lost, reload both saved cuts and retry that same interval.
 
 Start after the completed cut A and cover changes through a chosen upper cut B, including B. Apply the same count and byte limits to the change pages. Add a later write during traversal and verify that it appears only in the next interval. Retain enough information for a reader to recover changed records at the promised cut. A notification alone cannot recover missed changes.
 
@@ -75,7 +75,7 @@ The first exercise covers events. A view that also promises historical adoption 
 
 In the [three-agent example](cross-application.md#x8-independent-agent-observations), a notice changes from east to west. A forecast arrives later. A changes plans. B and C keep the original notice while citing the new forecast. Complete delivery records show that A and C received the correction. Only C recorded a reason for questioning it. Reading an earlier version of the whole store would lose the forecast.
 
-Run `python3 -B tests/reconstruction.py --bin target/debug/trail` after a locked build. The [test application](../tests/reconstruction.py) uses synthetic Draft 2 events, exact links and application annotations. It reads from fresh stores populated from an export, recomputes its answers after rebuilding indexes and repeats after duplicate delivery. A separate reader sees only the selected records in each case. The test supplies the expected answers separately.
+Run `python3 -B tests/reconstruction.py --bin target/debug/trail` after a locked build. The [test application](../tests/reconstruction.py) uses synthetic Draft 2 events, exact links and application annotations. The publisher captures the original plans, then the correction, before adding the forecast. Each fresh recipient captures its permitted events together, recomputes its answers after rebuilding indexes and repeats after duplicate delivery. The packet carries no record of the publisher's cut boundaries. The test supplies the expected answers separately.
 
 | Evidence | What the application can establish | Control |
 |---|---|---|

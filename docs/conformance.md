@@ -51,7 +51,7 @@ The packet group checks atomic rejection of a valid new event mixed with a bad d
 
 ## Rehearse an upgrade
 
-Run the [cross-version test](../tests/read_upgrade.py) locally in a full checkout. It builds a history with actual older CLIs. The script creates disposable stores and accepts only executable paths. The example uses Bash, Git, tar and the pinned Rust toolchains (1.97.1 for WP-01 and 1.100.1 for the others). Use a separate target directory for each checkout to avoid reusing artifacts from another revision with the same crate version. The historical builds stay in a temporary directory. Foundation uses the current build and the SQL fixture on each platform. It does not build all four earlier versions.
+Run the [cross-version test](../tests/read_upgrade.py) locally in a full checkout. It builds a history with actual older CLIs. The script creates disposable stores and accepts only executable paths. The example uses Bash, Git, tar and the pinned Rust toolchains (1.97.1 for WP-01 and 1.100.1 for the others). Each historical checkout uses its own target and build directories. This prevents reuse between revisions with the same crate version and keeps cleanup away from a shared build cache. The temporary directory retains the historical sources and executables. Foundation uses the current build and the SQL fixture on each platform. It does not build all four earlier versions.
 
 ```bash
 (
@@ -64,8 +64,13 @@ for rev in dd4ac829911efdafe3d66d817956bf99a36eeee5 \
            2aee76e1f8cf2bf6b613a930e54ef1f678330fc7; do
   mkdir "$work/$rev"
   git archive "$rev" | tar -xf - -C "$work/$rev"
-  (cd "$work/$rev" && cargo build --release --locked --target-dir target)
-  cp "$work/$rev/target/release/trail" "$work/${rev:0:7}"
+  (
+    cd "$work/$rev"
+    export CARGO_BUILD_BUILD_DIR="$PWD/target"
+    cargo build --release --locked --target-dir target
+    cp target/release/trail "../${rev:0:7}"
+    cargo clean --target-dir target
+  )
 done
 python3 -B tests/read_upgrade.py --bin target/debug/trail \
   --wp01 "$work/dd4ac82" --before "$work/99eae3b" \

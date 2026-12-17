@@ -60,6 +60,8 @@ def rehearse(args, root, mode):
     place = root / mode
     old, fixed, delta, now = (Client(exe, place) for exe in (args.before, args.fixed, args.delta, args.bin))
     old.run("init", "--journal", mode)
+    with closing(sqlite3.connect(place / "trail.sqlite3")) as db:
+        assert db.execute("PRAGMA journal_mode").fetchone() == (mode,)
     _, r = correction()
     first = [r["E1"], r["Q1"], r["Q2"], fixture("D1")]
     second = [r["Q3"], r["E2"]]
