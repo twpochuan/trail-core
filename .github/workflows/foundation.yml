@@ -69,11 +69,11 @@ jobs:
         run: |
           python3 -B tests/interruptions.py --bin target/debug/trail
           python3 -B tests/git_exchange.py --bin target/debug/trail --git git
-      - name: Build and receive the native archive when packaging changes
+      - name: Build and receive the native archive when packaging or the toolchain changes
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
-          changes=$(git diff --name-only HEAD^1 HEAD -- LICENSE tools/package_candidate.py \
+          changes=$(git diff --name-only HEAD^1 HEAD -- LICENSE rust-toolchain.toml tools/package_candidate.py \
             tests/native_candidate.py .github/workflows/native-candidates.yml)
           if [[ -n "$changes" ]]; then
             "$PYTHON" -B tools/package_candidate.py --source . --commit "$(git rev-parse HEAD)" \
