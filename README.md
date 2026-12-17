@@ -5,7 +5,7 @@
 **Infrastructure for records that agents can build on.**
 
 [![Event format Draft 2](https://img.shields.io/badge/event%20format-Draft%202-5366A3)](docs/m1-contract.md)
-[![Rust toolchain 1.97.1](https://img.shields.io/badge/rust-1.97.1-E43717?logo=rust&logoColor=white)](rust-toolchain.toml)
+[![Rust toolchain 1.100.1](https://img.shields.io/badge/rust-1.100.1-E43717?logo=rust&logoColor=white)](rust-toolchain.toml)
 [![License Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 [Why trail-core](#why-trail-core-exists) · [How it works](#how-it-works) · [Recorded handoff](#a-handoff-you-can-replay) · [Quick start](#quick-start) · [Roadmap](ROADMAP.md)
@@ -143,10 +143,19 @@ The manual workflow packages four native targets from one verified commit on `ma
 
 ## Contributor checks
 
-Install the CrateLens v0.1.2 archive for your host. Keep `cratelens` and `cratelens-driver` together in a directory on your command path. In the repository root, install the matching Rust components with `rustup component add rustc-dev llvm-tools-preview` and run `cratelens doctor` to check your setup. CI uses the same configuration and strict waiver checks. [CrateLens v0.1.2 installation and release assets](https://github.com/twpochuan/cratelens/releases/tag/v0.1.2)
+Builds, tests and architecture checks use [Rust 1.100.1](rust-toolchain.toml). Run the commands below from the repository root so rustup selects the project toolchain. CrateLens needs a Git checkout to count lines in tracked files.
+
+For architecture checks, install [CrateLens v0.2.0](https://github.com/twpochuan/cratelens/releases/tag/v0.2.0) for your host. Verify the archive against `SHA256SUMS` and put both `cratelens` and `cratelens-driver` from that archive together on `PATH`. Add the two extra components for the compiler driver.
 
 ```sh
-cratelens check --config cratelens.toml --strict-waivers
+rustup component add rustc-dev llvm-tools-preview
+cratelens doctor
+```
+
+The first check runs CrateLens with the same dev and release profiles and strict waiver checks as CI.
+
+```sh
+python3 -B tools/check.py
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
