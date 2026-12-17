@@ -28,16 +28,16 @@ class ReleaseCases(unittest.TestCase):
             def probe(command, cwd, *, env):
                 self.assertEqual(cwd, checkout)
                 self.assertEqual(env["RUSTUP_TOOLCHAIN"], "1.90.1")
-                if command[:2] == ["rustup", "which"]:
-                    return f"/selected/{command[2]}"
+                if command == ["rustup", "which", "rustc"]:
+                    return "/selected/rustc"
                 self.assertEqual(command, ["/selected/rustc", "-vV"])
                 return compiler
 
             with (patch.dict(os.environ, RUSTUP_TOOLCHAIN="stable", RUSTC="other", CARGO_BUILD_RUSTC="other"),
                   patch.object(candidate, "text", probe)):
-                env, actual = candidate.build_toolchain(checkout)
+                env, actual, cargo = candidate.build_toolchain(checkout)
                 self.assertEqual(env["RUSTC"], "/selected/rustc")
-                self.assertEqual(env["CARGO"], "/selected/cargo")
+                self.assertEqual(cargo, ["rustup", "run", "1.90.1", "cargo"])
                 self.assertNotIn("CARGO_BUILD_RUSTC", env)
                 self.assertEqual(actual, compiler)
                 compiler = "release: 1.90.10"

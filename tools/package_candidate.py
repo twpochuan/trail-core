@@ -41,11 +41,11 @@ def build_toolchain(checkout):
     env = dict(os.environ, RUSTUP_TOOLCHAIN=channel, RUSTC_WRAPPER="", RUSTC_WORKSPACE_WRAPPER="")
     env.pop("CARGO_BUILD_RUSTC", None)
     env["RUSTC"] = text(["rustup", "which", "rustc"], checkout, env=env)
-    env["CARGO"] = text(["rustup", "which", "cargo"], checkout, env=env)
     compiler = text([env["RUSTC"], "-vV"], checkout, env=env)
     if f"release: {channel}" not in compiler.splitlines():
         raise ValueError(f"rust-toolchain.toml requires Rust {channel}, got {compiler}")
-    return env, compiler
+    # rustup supplies the runtime library path for tools such as rust-objcopy on macOS.
+    return env, compiler, ["rustup", "run", channel, "cargo"]
 
 
 def dependencies(binary):
@@ -110,14 +110,14 @@ def build(args):
         with snapshot.open("rb") as archive_input:
             subprocess.run(["tar", "-xf", "-"], stdin=archive_input, cwd=checkout, check=True)
         target_dir = work / "target"
-        env, compiler = build_toolchain(checkout)
+        env, compiler, cargo = build_toolchain(checkout)
         target = next(line[6:] for line in compiler.splitlines() if line.startswith("host: "))
         if target not in TARGETS or (args.target and target != args.target):
             raise ValueError(f"Unsupported or unexpected native Rust host: {target}")
         windows = target.endswith("-msvc")
         exe = "trail.exe" if windows else "trail"
         archive_name = f"trail-{target}" + (".zip" if windows else ".tar.gz")
-        command = [env["CARGO"], "build", "--release", "--locked", "--target", target, "--bin", "trail"]
+        command = [*cargo, "build", "--release", "--locked", "--target", target, "--bin", "trail"]
         if args.offline:
             command.append("--offline")
         cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).absolute()
@@ -163,7 +163,7 @@ def build(args):
                 "builder": {
                     "system": platform.system(), "machine": platform.machine(),
                     "os_version": platform.release(), "rustc": compiler,
-                    "cargo": text([env["CARGO"], "--version"], checkout, env=env),
+                    "cargo": text([*cargo, "--version"], checkout, env=env),
                     "git": version, "no_lazy_fetch": True,
                 },
             }
