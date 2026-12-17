@@ -11,6 +11,9 @@ def correction():
     folder = ROOT / "fixtures/history-reads"
     expected = load_json(folder / "expected.json")
     ids = expected["revisions"]
+    # Removing a target must not silently remove the checks for that citation.
+    assert set(expected["A"]["incoming"]) == {"E1"}
+    assert set(expected["B"]["incoming"]) == {"E1", "E2"}
     records = {}
     for cut, filename in (("A", "initial.json"), ("B", "correction.json")):
         envelope = load_json(folder / filename)

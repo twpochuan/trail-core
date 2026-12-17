@@ -128,11 +128,17 @@ if __name__ == "__main__":
     if (min(args.agents, args.depth, args.writers, args.runs) < 1 or args.readers < 0
             or not 0 <= args.updates <= args.shared <= args.agents):
         parser.error("Use positive sizes, nonnegative readers and 0 <= updates <= shared <= agents")
+    args.bin = args.bin.resolve(strict=True)
     data = workload(args.agents, args.shared, args.updates, args.depth)
     runs = []
     for _ in range(args.runs):
         with tempfile.TemporaryDirectory(prefix="trail-agents-") as tmp:
-            runs.append(trial(args.bin, Path(tmp), data, args.readers, args.writers))
+            sample = trial(args.bin, Path(tmp), data, args.readers, args.writers)
+            original = sample["operations"]["original"]
+            assert original["rows"] == args.shared * args.depth
+            assert original["heads"] == args.shared - args.updates
+            assert sample["operations"]["corrected"]["heads"] == args.updates
+            runs.append(sample)
     print(json.dumps({
         "host": platform.platform(), "python": platform.python_version(),
         "source_sha256": source_digest(), "binary_sha256": hashlib.sha256(args.bin.read_bytes()).hexdigest(),
