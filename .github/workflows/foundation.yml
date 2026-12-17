@@ -52,14 +52,32 @@ jobs:
           git --no-lazy-fetch --version
       - run: cargo test --workspace --locked
       - run: cargo build --locked
+      - name: Prepare optional Linux x64 reports
+        id: reports
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        continue-on-error: true
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          rustc -vV
+          directory=$(mktemp -d "$RUNNER_TEMP/trail-reports.XXXXXXXX")
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
       - name: Exercise the CLI, Git and independent handoff reader
+        id: native
         shell: bash
         env:
           TRAIL_BIN: target/debug/trail${{ runner.os == 'Windows' && '.exe' || '' }}
+          TRAIL_JUNIT_DIR: ${{ steps.reports.outputs.directory }}
         run: |
-          "$PYTHON" tests/wire_fixtures.py --bin "$TRAIL_BIN"
+          run_native() {
+            local code=0
+            "$PYTHON" "$@" || code=$?
+            echo "$1 exit=$code"
+            return "$code"
+          }
+          run_native tests/wire_fixtures.py --bin "$TRAIL_BIN"
           "$PYTHON" tests/store_exchange.py --bin "$TRAIL_BIN" --group all
-          "$PYTHON" tests/exchange_histories.py --bin "$TRAIL_BIN" --git git
+          run_native tests/exchange_histories.py --bin "$TRAIL_BIN" --git git
           "$PYTHON" tests/recovery.py --bin "$TRAIL_BIN"
           "$PYTHON" tests/git_cases.py --git git --bin "$TRAIL_BIN"
           "$PYTHON" tests/brief_cases.py --git git --bin "$TRAIL_BIN" --group all
@@ -79,6 +97,39 @@ jobs:
             "$PYTHON" -B tools/package_candidate.py --source . --commit "$(git rev-parse HEAD)" \
               --target '${{ matrix.target }}' --out "$RUNNER_TEMP/package" --offline
           fi
+      - name: Bind both optional reports to the tested commit
+        id: evidence
+        if: steps.reports.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        env:
+          REPORTS: ${{ steps.reports.outputs.directory }}
+          WIRE_SHA256: ${{ steps.native.outputs.wire_sha256 }}
+          HISTORY_SHA256: ${{ steps.native.outputs.history_sha256 }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd "$REPORTS"
+          wire=$(sha256sum wire.xml)
+          history=$(sha256sum history.xml)
+          test "${wire%% *}" = "$WIRE_SHA256"
+          test "${history%% *}" = "$HISTORY_SHA256"
+          jq -n --arg sha "$GITHUB_SHA" --arg wire "$WIRE_SHA256" --arg history "$HISTORY_SHA256" \
+            '{schema_version: 1, commit_sha: $sha, inputs: [
+              {check_id: "wire_linux_x64", raw_sha256: $wire},
+              {check_id: "history_linux_x64", raw_sha256: $history}
+            ]}' > map.json
+          sha256sum wire.xml history.xml map.json
+      - uses: actions/upload-artifact@v7.0.2
+        if: steps.evidence.outcome == 'success'
+        continue-on-error: true
+        with:
+          name: native-linux-x64-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            ${{ steps.reports.outputs.directory }}/wire.xml
+            ${{ steps.reports.outputs.directory }}/history.xml
+            ${{ steps.reports.outputs.directory }}/map.json
 
   architecture:
     name: CrateLens

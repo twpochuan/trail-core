@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -94,7 +95,7 @@ def check_reader():
     return records, labels, invalid
 
 
-def check(binary, directory, records, labels, invalid):
+def check(binary, directory, records, labels, expected):
     client = Client(binary, directory)
     client.run("init")
     for name, body in records.items():
@@ -108,10 +109,9 @@ def check(binary, directory, records, labels, invalid):
 
     before = client.run("event", "export")
     rejected = {}
-    for name, code in invalid.items():
+    for name, code in expected.items():
         path = FIXTURES / "invalid" / name
         rejected[path.name] = client.run("event", "ingest", path, error=code)
-    assert rejected.keys() == invalid.keys(), invalid.keys() ^ rejected.keys()
     assert client.run("event", "export") == before
 
     source = records["S1"]
@@ -145,7 +145,7 @@ def check(binary, directory, records, labels, invalid):
 
     case = json.loads((FIXTURES / "cas/claim.json").read_bytes())
     assert case["target"] == {**records["D1"]["object"], "revision_id": labels["D1"]}
-    print("Draft 2 fixtures, recorded hashes, exact CLI readback and input errors passed.")
+    return rejected.keys()
 
 
 if __name__ == "__main__":
@@ -154,7 +154,15 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not __debug__:
         raise SystemExit("Python assertions are required")
-    vectors = check_reader()
+    records, labels, expected = check_reader()
     if args.bin:
         with tempfile.TemporaryDirectory(prefix="trail-wire-") as store:
-            check(args.bin.resolve(strict=True), store, *vectors)
+            completed = check(args.bin.resolve(strict=True), store, records, labels, expected)
+        assert completed is not None, "Wire checks did not finish"
+        assert completed == expected.keys(), expected.keys() ^ completed
+        print("Draft 2 fixtures, recorded hashes, exact CLI readback and input errors passed.")
+        if directory := os.environ.get("TRAIL_JUNIT_DIR"):
+            # Isolated Python omits the script directory from the import path.
+            sys.path.insert(0, str(ROOT / "tests"))
+            from native_junit import write_junit
+            write_junit(directory, "wire", "invalid", completed)

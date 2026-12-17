@@ -64,7 +64,7 @@ def replay(binary, git, directory, case):
 
     def deliver(store, envelope, count):
         result = response(store, "event", "import", "-", body=envelope)
-        assert result == {"inserted": count}, result
+        assert canonical(result) == canonical({"inserted": count}), result
 
     def verify(store):
         assert canonical(response(store, "event", "export")) == canonical(case["packet"])
@@ -114,7 +114,7 @@ def late_review(binary, directory):
 
     def receive(store, records, count):
         result = response(store, "event", "import", "-", body={**full, "events": records})
-        assert result == {"inserted": count}, result
+        assert canonical(result) == canonical({"inserted": count}), result
 
     receive(sender, earlier["events"], 2)
     frozen = response(sender, "event", "export")
@@ -160,3 +160,6 @@ if __name__ == "__main__":
             ]
             assert Counter(completed) == Counter(["replay", "late_review"]), completed
         print("PASS three-store exchange, late evidence, snapshot boundaries and index rebuild")
+        if directory := os.environ.get("TRAIL_JUNIT_DIR"):
+            from native_junit import write_junit
+            write_junit(directory, "history", "tests.exchange_histories", completed)
