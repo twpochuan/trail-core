@@ -93,6 +93,8 @@ def reconstruct(rows):
         body = row["body"]
         assert sorted(canonical(pin) for pin in roles(body).values()) == sorted(
             canonical(edge["to"]) for edge in body["edges"])
+        if body["kind"] != "example/review":
+            assert all(edge["verb"] == "cites" for edge in body["edges"])
         if not row["current"]:
             continue
         if body["kind"] == "example/plan":
@@ -178,11 +180,14 @@ def observe(client, cut, r, missing):
 
 def replay(binary, root):
     r = records()
-    # A conflicting report must not change what the pinned inputs predict.
-    disputed = {**r["run"], "text": "East"}
-    alternate = [disputed if name == "run" else body for name, body in r.items()]
-    _, _, runs, _ = reconstruct(expected(alternate))
-    assert runs == [(disputed, "West")]
+    # Hold state and notice fixed. Report the wrong answer for each rule
+    # in memory so the reader must use the supplied rule revision.
+    for key, reported, predicted in (("rule", "East", "West"), ("later", "West", "East")):
+        disputed = event(12, "execution", reported, data={"operation": "route"},
+                         baseline=r["open"], rule=r[key], supplied=r["N2"], output=r["A"])
+        alternate = [disputed if name == "run" else body for name, body in r.items()]
+        _, _, runs, _ = reconstruct(expected(alternate))
+        assert runs == [(disputed, predicted)]
 
     sender = init(binary, root / "publisher")
     deliver(sender, list(r.values()), len(r))
@@ -242,6 +247,10 @@ def calendars(binary, root):
         if label == 6:
             client.run("store", "backup", root / "gap")
     client.run("store", "rebuild")
+    for label, report_at_cut in ((7, report), (8, corrected)):
+        row, = at(client, cuts[label], {"exact": coordinate(report_at_cut)})
+        info = data(row["body"])
+        assert info["observed"] == "Wednesday" and info["authored"] == "Thursday"
     assert wednesday(client, cuts[7]) == {"river": "Closed", "port": "Closed"}
     assert wednesday(client, cuts[8]) == {"river": "Open", "port": "Closed"}
 
