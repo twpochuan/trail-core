@@ -90,6 +90,12 @@ jobs:
         run: |
           python3 -B tests/interruptions.py --bin target/debug/trail
           python3 -B tests/git_exchange.py --bin target/debug/trail --git git
+      - name: Check one small catch-up workload
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        shell: bash
+        run: |
+          python3 -B tools/measure_pages.py --bin target/debug/trail --agents 4 --shared 2 --updates 2 \
+            --runs 1 --limit 1 | jq -se '.[0].runs[0] | .events == [9,3] and .pages == 3 and .first_returned == 1'
       - name: Build and receive the native archive when packaging or the toolchain changes
         if: github.event_name == 'pull_request'
         shell: bash
