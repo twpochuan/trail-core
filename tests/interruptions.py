@@ -204,6 +204,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", required=True, type=Path)
     args = parser.parse_args()
+    if not __debug__:
+        raise SystemExit("Python assertions are required")
     with TemporaryDirectory(prefix="trail-interrupt-") as folder:
         for journal in ("wal", "delete"):
             interrupted_cuts(args.bin.resolve(strict=True), Path(folder) / f"cuts-{journal}", journal)

@@ -101,6 +101,7 @@ def interrupted(binary, root):
     verify(receiver, r, labels + answers["B"]["batch"], answers["B"])
     publish(receiver, stage(sender, changes(position.read_text(encoding="ascii"), c)), 1)
     checkpoint(position, c)
+    assert position.read_text(encoding="ascii") == c
     assert receiver.run("event", "export") == sender.run("event", "export")
 
 
@@ -119,9 +120,10 @@ def late_review(binary, root):
     publish(receiver, delta, 1)
     assert receiver.run("event", "export") == sender.run("event", "export")
     target = decision["body"]
-    assert response(receiver, "event", "incoming", *key(target), "--rev", revision(target)) == [
+    incoming = response(receiver, "event", "incoming", *key(target), "--rev", revision(target))
+    assert canonical(incoming) == canonical([
         {"source": coordinate(review["body"]), "to": coordinate(target), "current": True,
-         "verb": review["body"]["edges"][0]["verb"]}]
+         "verb": review["body"]["edges"][0]["verb"]}])
 
 
 def gap(binary, root):
@@ -138,6 +140,8 @@ def gap(binary, root):
     b = capture(left, 3)
     part = page(left, changes(a, b))
     assert part["next"]
+    # Same upper cut and a valid position in both ranges. The lower cut changed.
+    page(left, changes(empty, b, after=part["next"]), "invalid_cursor")
     deliver(right, [new, old], 2)
     c = capture(right, 3)
     assert c != b
@@ -150,6 +154,17 @@ def gap(binary, root):
     publish(replica, stage(right, request(a)), 1)
     publish(replica, delta, 2)
     assert replica.run("event", "export") == right.run("event", "export")
+    # A lost import reply can leave the replica at B with only A applied
+    # in its checkpoint. Keep the pending B token to detect the divergence.
+    pending = init(binary, root / "lost-reply")
+    publish(pending, stage(left, request(a)), 1)
+    publish(pending, stage(left, changes(a, b)), 2)
+    page(right, changes(a, b), "cut_unavailable")
+    # Negative control. Forgetting B and applying (A, C] here would
+    # succeed but silently keep a source that is absent at C.
+    publish(pending, stage(right, changes(a, c)), 1)
+    assert pending.read(source, revision(source)) == canonical(source) + b"\n"
+    assert pending.run("event", "export") != right.run("event", "export")
     page(right, changes(a, b, after=part["next"]), "cut_unavailable")
     page(right, changes(b, c), "cut_unavailable")
     page(right, changes(a, c, after=part["next"]), "invalid_cursor")
@@ -169,6 +184,7 @@ def gap(binary, root):
     with closing(sqlite3.connect(root / "left/trail.sqlite3")) as db:
         db.execute("DELETE FROM read_members WHERE position=1")
         db.commit()
+    page(left, changes(empty, b), "damaged_history")
     for after in (None, part["next"]):
         page(left, changes(a, b, after=after), "damaged_history")
 
