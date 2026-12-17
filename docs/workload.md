@@ -43,91 +43,33 @@ Full replay sums `export.ms` and `replay.ms` within each run before taking the m
 
 ## Many agents sharing evidence
 
-The first [X11 exercise](cross-application.md#x11-many-readers-and-writers) uses one publisher and 1,000 simulated agents in a **single store with sequential CLI calls**. Each agent has one note and one plan citing both its note and a shared notice. The publisher corrects the notice. Every tenth agent revises its plan to cite the correction, keeping the original note. The update and its retry insert 101 and zero revisions respectively.
+The [X11 workload](cross-application.md#x11-many-readers-and-writers) varies simulated agents, shared evidence, revisions per plan and update size independently of the number of processes. The default creates 1,000 agents. Each has its own note and one plan that cites the note and a shared notice. A single import corrects the notice and revises every tenth plan to cite the correction. The two input packets contain 2,001 and 101 revisions (1,159,195 and 86,874 bytes). A retry inserts zero.
 
-Each plan has one head in this sample. Of the 1,000 citations to the original notice, 900 come from current plans. The other 100 come from earlier revisions of plans that now cite the correction. A citation alone cannot establish what an agent received, believed or acted on.
-
-| Operation after the update and retry | Rows / from heads | Output bytes | Median ms | Peak RSS MiB |
-|---|---:|---:|---:|---:|
-| Incoming to original notice | 1,000 / 900 | 426,102 | 10.26 | 7.41 |
-| Incoming to corrected notice | 100 / 100 | 42,602 | 5.09 | 3.39 |
-| Incoming to agent 1's note | 1 / 1 | 428 | 4.07 | 2.81 |
-| Incoming to agent 10's note | 2 / 1 | 855 | 3.60 | 2.83 |
-| Integrity check | — | 100 | 53.86 | 12.95 |
-| Verified backup | — | 100 | 82.24 | 18.27 |
-| Isolated restore | — | 100 | 113.65 | 17.17 |
-| Index rebuild | — | 14 | 130.86 | 13.28 |
-
-Local release build at `e4f986b`, macOS 15.6.1 arm64, Rust 1.97.1 and Python 3.9.12. Each trial starts with a fresh WAL store. Discard the first trial and use the median time and maximum per-process peak RSS of the remaining three. For each incoming query, measure the first call per trial. The call after rebuilding checks the result. [The measurement helper](../tools/measure_workload.py) includes CLI startup and output to a temporary file. Timing excludes generating inputs and checking replies. The four incoming results survived rebuilding and the restored event export matched the live export.
-
-<details>
-<summary>Reproduce the single-writer sample</summary>
-
-Run from the repository root after the offline release build above. The workload uses synthetic records based on the D1 fixture. The two canonical packets contain 2,001 and 101 revisions (1,159,195 and 86,874 bytes).
+Run [the measurement tool](../tools/measure_agents.py) after the release build above. Each command prints four trials on fresh WAL stores. Change one option at a time except where shown together. `--updates` counts changed plans among the first `--shared` agents. Each run verifies the exact earlier notice, incoming links and head status against the generated records, checks integrity, backs up and restores the store, rebuilds the indexes and compares the results. The CLI already has the new packet here. Discovery and checkpointing are separate measurements.
 
 ```sh
-python3 -E -B - <<'PY'
-import json
-from tools.measure_workload import canonical, coordinate, fixture, measure, packet, revision
-from pathlib import Path
-from tempfile import TemporaryDirectory
-
-template = fixture("D1")
-def record(key, actor, text, parent=None, cites=()):
-    return {**template, "kind": "example/record", "text": text,
-            "object": {**template["object"], "object_ulid": f"{key:026d}"},
-            "origin": {"type": "agent", "actor_id": str(actor)},
-            "parents": [revision(parent)] if parent else [],
-            "edges": [{"verb": "cites", "to": coordinate(item)} for item in cites]}
-
-old = record(0, 0, "East")
-new = record(0, 0, "West", old)
-initial, update = [old], [new]
-for i in range(1, 1001):
-    note = record(2*i-1, i, "Note")
-    plan = record(2*i, i, "Plan", cites=(old, note))
-    initial.extend([note, plan])
-    if i % 10 == 0:
-        update.append(record(2*i, i, "Plan", plan, (new, note)))
-
-for trial in range(4):
-    with TemporaryDirectory() as name:
-        root = Path(name)
-        live = root / "live"
-
-        def run(*args, store=live):
-            data, metrics, _, _ = measure(["target/release/trail", "--store", store, *args])
-            print(trial, *args, metrics)
-            return json.loads(data)
-
-        def links(body):
-            key = body["object"]
-            rows = run("event", "incoming", key["origin_store_id"], key["object_ulid"],
-                       "--rev", revision(body))
-            print("links", len(rows), "from heads", sum(r["current"] for r in rows))
-            return rows
-
-        run("init")
-        for label, events in [("base", initial), ("delta", update)]:
-            (root / label).write_bytes(canonical(packet(*events)))
-        for label, count in [("base", 2001), ("delta", 101), ("delta", 0)]:
-            assert run("event", "import", root / label)["inserted"] == count
-        targets = [old, new, initial[1], initial[19]]
-        before = [links(body) for body in targets]
-        counts = [(len(rows), sum(r["current"] for r in rows)) for rows in before]
-        assert counts == [(1000, 900), (100, 100), (1, 1), (2, 1)]
-        assert run("store", "check")["events"] == 2102
-        run("store", "backup", root / "snapshot")
-        run("store", "restore", root / "copy", store=root / "snapshot")
-        run("store", "rebuild")
-        assert [links(body) for body in targets] == before
-        assert run("event", "export", store=root / "copy") == run("event", "export")
-PY
+python3 -B tools/measure_agents.py --agents 100
+python3 -B tools/measure_agents.py
+python3 -B tools/measure_agents.py --shared 250 --updates 100
+python3 -B tools/measure_agents.py --updates 1
+python3 -B tools/measure_agents.py --depth 3
+python3 -B tools/measure_agents.py --readers 4
+python3 -B tools/measure_agents.py --readers 4 --writers 3
 ```
 
-</details>
+Local observation using the Rust sources at `99eae3b`, Rust 1.100.1, macOS 15.6.1 arm64 and Python 3.12.13. Discard the first trial of each command. Times are medians of three trials including process startup. Peak RSS is the maximum for an individual command via `wait4`. Disk sums file lengths in the live directory at the end of the first measured trial.
 
-**Further M3-D measurements.** Hold the number of agents fixed while varying the fraction sharing one source, the number of revisions per plan and the fraction changing per commit. Then vary concurrent readers and writers at a fixed history size. Compare repeated exact reads through one open store and reverse lookups for several targets before choosing batch operations. Include unrelated records, failed writes, retries and incomplete reads. Report latency distributions, errors, response bytes, disk use and recovery memory separately. The sample above measures neither concurrent capacity nor automatic discovery of changed records.
+| Single writer | Original links / from heads | Output bytes | Incoming ms | Exact read ms | Rebuild ms | Store KiB |
+|---|---:|---:|---:|---:|---:|---:|
+| 100 agents | 100 / 90 | 42,612 | 4.71 | 4.18 | 17.53 | 408 |
+| 1,000 agents | 1,000 / 900 | 426,102 | 10.40 | 4.87 | 143.83 | 3,760 |
+| 250 sharing | 250 / 150 | 106,602 | 6.58 | 5.57 | 123.02 | 3,304 |
+| One changed plan | 1,000 / 999 | 426,003 | 11.30 | 5.17 | 132.82 | 3,536 |
+| Three revisions per initial plan | 3,000 / 900 | 1,280,102 | 25.49 | 5.84 | 352.46 | 9,472 |
+
+With the defaults, looking up the original returned 1,000 links, 900 from heads. The 100 earlier plans remain visible. All 100 citations of the correction came from current plans. A citation cannot establish what the agent received or believed. The original lookup peaked at 7.36 MiB, the exact read at 2.75 MiB and the full export after the update at 24.00 MiB. Integrity checking, verified backup and restore took 55.29, 87.43 and 81.52 ms respectively.
+
+The last two commands start four exporters alongside one or three writers delivering **the same update**. With one writer the measured reader times ranged from 52.91 to 80.04 ms (median 62.92). With three they ranged from 45.57 to 76.12 ms (median 56.00). In each trial one writer inserted 101 revisions and all other deliveries inserted zero. All 24 measured exports matched the complete original view. The post-write check matched the complete new view. There were no command failures. The tool stops on a failed command. Overlapping process intervals cannot establish the ordering of SQLite operations, a throughput limit or a speedup from contention.
 
 ## Repeated merges
 
