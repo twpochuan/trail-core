@@ -62,11 +62,27 @@ def check_reader():
         assert canonical(body) == expected and revision(body) == labels[name] == digest
         records[name] = body
 
-    invalid = json.loads((FIXTURES / "invalid/expected.json").read_bytes())
+    def unique_names(pairs):
+        entries = {}
+        for name, code in pairs:
+            if name in entries:
+                raise ValueError(f"Duplicate fixture name: {name}")
+            entries[name] = code
+        return entries
+
+    folder = FIXTURES / "invalid"
+    invalid = json.loads((folder / "expected.json").read_bytes(), object_pairs_hook=unique_names)
+    assert isinstance(invalid, dict) and invalid, "Expected a nonempty object"
+    files = {p.name for p in folder.iterdir() if p.is_file()} - {"expected.json", ".DS_Store"}
+    assert files == invalid.keys(), files ^ invalid.keys()
     for name, code in invalid.items():
-        path = FIXTURES / "invalid" / name
+        assert code in ("invalid_event", "unsupported_event_format"), (name, code)
+        path = folder / name
         if code == "unsupported_event_format":
-            assert load_json(path)["format"] != records["S1"]["format"]
+            body = load_json(path)
+            canonical(body)
+            tag = body["format"]
+            assert isinstance(tag, str) and tag != records["S1"]["format"], name
             continue
         # Encoding also rejects surrogate escapes accepted by Python's JSON decoder.
         try:
@@ -84,13 +100,18 @@ def check(binary, directory, records, labels, invalid):
     for name, body in records.items():
         path = FIXTURES / "valid" / (name + ".json")
         digest = labels[name]
-        assert json.loads(client.run("event", "ingest", path)) == {**body["object"], "revision_id": digest}
-        assert client.ingest(body) == digest
+        ingested = json.loads(client.run("event", "ingest", path))
+        assert ingested == {**body["object"], "revision_id": digest}
+        replayed = client.ingest(body)
+        assert replayed == digest
         assert client.read(body, digest) == path.with_suffix(".jcs").read_bytes() + b"\n"
 
     before = client.run("event", "export")
+    rejected = {}
     for name, code in invalid.items():
-        client.run("event", "ingest", FIXTURES / "invalid" / name, error=code)
+        path = FIXTURES / "invalid" / name
+        rejected[path.name] = client.run("event", "ingest", path, error=code)
+    assert rejected.keys() == invalid.keys(), invalid.keys() ^ rejected.keys()
     assert client.run("event", "export") == before
 
     source = records["S1"]
@@ -100,14 +121,16 @@ def check(binary, directory, records, labels, invalid):
                  {"target": {"scheme": "example", "key": "k"}, "at": {"snapshot": "v"}}]}}
     left = {**child, "text": "\u00e9"}
     right = {**child, "text": "e\u0301"}
-    assert client.ingest(left) != client.ingest(right)
+    left_rev, right_rev = client.ingest(left), client.ingest(right)
+    assert left_rev != right_rev
     assert client.read(right, revision(right)) == canonical(right) + b"\n"
     assert client.read(source, labels["S1"]) == canonical(source) + b"\n"
 
     # Array order contributes to identity, including inside unfamiliar annotations.
     forward = {**child, "annotations": {"custom/data": [1, 2]}}
     backward = {**child, "annotations": {"custom/data": [2, 1]}}
-    assert client.ingest(forward) != client.ingest(backward)
+    forward_rev, backward_rev = client.ingest(forward), client.ingest(backward)
+    assert forward_rev != backward_rev
     for invalid, code in [
         ({**source, "object": {**source["object"], "object_ulid": "not-a-ulid"}}, "invalid_event"),
         ({**source, "kind": "invalid"}, "invalid_event"),
@@ -129,6 +152,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, help="Also exercise a compatible CLI")
     args = parser.parse_args()
+    if not __debug__:
+        raise SystemExit("Python assertions are required")
     vectors = check_reader()
     if args.bin:
         with tempfile.TemporaryDirectory(prefix="trail-wire-") as store:
