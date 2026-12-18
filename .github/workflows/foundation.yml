@@ -207,9 +207,12 @@ jobs:
             "review requested \(.impact.needs_review) · unlisted failures \(.unlisted_failures | length)"' \
             --arg code "$code" "$RUNNER_TEMP/check.json" >> "$GITHUB_STEP_SUMMARY"
           if (( code != 0 )); then exit "$code"; fi
-          jq -e --arg base "$BASE" --arg tested "$GITHUB_SHA" '
+          digest=$(sha256sum "$RUNNER_TEMP/originals/map.json")
+          jq -e --arg base "$BASE" --arg tested "$GITHUB_SHA" --arg digest "${digest%% *}" '
             .schema_version == 3 and .comparison.project_id == "trail-core" and
             .comparison.base_sha == $base and .comparison.head_sha == $tested and
+            .evidence_map_sha256 == $digest and
+            (.inputs | length > 0 and all(.[]; .source == "mapped_import")) and
             .verdict == "PASS" and .evidence_verdict == "PASS" and
             .impact.needs_review == false and .unlisted_failures == []' "$RUNNER_TEMP/check.json"
       - name: Flag unavailable or disputed evidence

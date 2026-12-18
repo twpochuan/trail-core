@@ -42,7 +42,7 @@ The receiver passes the original map to Keelume. **Only the producer uses `bind`
 | Result | Maintainer action |
 |---|---|
 | `impact` exits 0 | Read additions, removals, changed statements and `needs_review`. Establish a new baseline by independent review on first adoption. |
-| `check` exits 0 | Inspect `unlisted_failures` and native job results before relying on the declared passes. The advisory job flags unlisted failures even on exit 0. |
+| `check` exits 0 | Inspect `unlisted_failures` and native job results before relying on the declared passes. The advisory job checks the original map hash and mapped input sources and flags unlisted failures even on exit 0. |
 | Exit 1 | Inspect the failed required cases and native logs. |
 | Exit 2 | Read every gap and failure. A conflict, missing execution or ambiguous case differs from passing evidence with `needs_review=true`. Preserve the latter as a policy decision. |
 | Exit 3, missing output or incomplete delivery | No usable check. Discard stale results. The separate policy comparison may still be available. |

@@ -45,13 +45,19 @@ def run(binary, git, root, fmt):
     subprocess.run([binary, "--git", git, "--repo", checkout, "repo", "init", ID],
                    env=hook, check=True, capture_output=True)
     assert not (other_repo / ".trail/repo-id").exists()
-    for args in ([], ["--store", "./.trail/store"], ["--store", store.resolve()]):
+    ignore = store / ".gitignore"
+    for args in ([], ["--store", ".trail/store"], ["--store", "./.trail/store"], ["--store", store.resolve()]):
         # Reinitializing an older store must also create the missing ignore file.
-        (store / ".gitignore").unlink(missing_ok=True)
+        ignore.unlink(missing_ok=True)
         subprocess.run([binary, *args, "init"], cwd=checkout, check=True, capture_output=True)
         assert (store / "trail.sqlite3").is_file()
+        assert ignore.read_bytes() == b"*\n"
         untracked = g("ls-files", "--others", "--exclude-standard", "-z")
         assert untracked == b".trail/repo-id\0", (args, checkout, untracked)
+    custom = b"# Keep my rule\r\n*\r\n"
+    ignore.write_bytes(custom)
+    subprocess.run([binary, "init"], cwd=checkout, check=True, capture_output=True)
+    assert ignore.read_bytes() == custom
     trail("repo", "init", ID)
     trail("repo", "init", OTHER, code="repo_id_mismatch")
     declaration = checkout / ".trail/repo-id"

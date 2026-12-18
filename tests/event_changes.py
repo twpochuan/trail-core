@@ -104,13 +104,18 @@ def interrupted(binary, root):
     assert response(fresh, "event", "export") == packet()
     publish(receiver, batch, 2)
     assert position.read_bytes() == before and receiver.run("event", "export") == baseline
-    publish(receiver, pending_batch(), 0)
+    retry = pending_batch()
+    assert retry == batch
+    publish(receiver, retry, 0)
     pending.replace(position)
     assert position.read_text(encoding="ascii") == b
     receiver.run("store", "rebuild")
     verify(receiver, r, labels + answers["B"]["batch"], answers["B"])
     checkpoint(pending, c)
-    publish(receiver, pending_batch(), 1)
+    # The insertion count alone cannot expose a redundant fetch from the older cut.
+    following = pending_batch()
+    assert following == packet(later)
+    publish(receiver, following, 1)
     pending.replace(position)
     assert position.read_text(encoding="ascii") == c
     assert receiver.run("event", "export") == sender.run("event", "export")
@@ -193,7 +198,9 @@ def gap(binary, root):
     copy.read(source, revision(source), error="revision_not_found")
     deliver(right, [source], 1)
     d = capture(right, 4)
-    publish(copy, stage(right, changes(c, d)), 1)
+    resumed = stage(right, changes(c, d))
+    assert resumed == packet(source)
+    publish(copy, resumed, 1)
     assert copy.run("event", "export") == right.run("event", "export")
     assert copy.read(source, revision(source)) == canonical(source) + b"\n"
 
