@@ -15,7 +15,11 @@ Git identifies the change. Native tests execute the behavior. CrateLens enforces
 
 ## How evidence travels
 
-**Documentation only.** For an eligible [documentation change](../README.md#contributor-checks), Quality verifies the event base and tested commit, checks whitespace, runs the independent fixture reader and runs `keelume impact` as an advisory step. Read its outcome in the Quality summary and the comparison in the log. There is no native execution, XML, map or `check` result to receive. Do not reuse a previous batch or count the skipped jobs as release evidence.
+**Documentation only.** For an eligible [documentation change](../README.md#contributor-checks), Quality verifies the event base and tested commit, checks whitespace, runs the independent fixture reader and runs `keelume impact` as an advisory step. Read the step outcome in the Quality summary and the comparison in the log. A successful Quality job can still report an unavailable comparison.
+
+Expect CrateLens, all four native jobs and the separate evidence job to be skipped. There is no native XML, map or `check` verdict. Do not reuse a previous batch or treat the skipped jobs as [release evidence](native-candidate.md#check-a-source-before-dispatch).
+
+Review the documentation diff and its links separately. For example, deleting the [commitment inventory](commitment-coverage.md) leaves the policy files unchanged. A clean `impact` result cannot tell a reviewer that the inventory disappeared.
 
 **Full runs.** Changes to [the M1 contract](m1-contract.md), policy, tests or any other input outside the documentation list require the full suite. The same applies if the [scope check](../tools/ci_scope.py) cannot verify the comparison.
 
