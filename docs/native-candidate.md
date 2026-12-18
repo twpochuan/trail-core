@@ -21,6 +21,16 @@ Download the combined `trail-candidate-<version>-<commit>` artifact. Each `manif
 
 **Publication.** When ready to release, dispatch from `main` with `publish: true`. The workflow resolves the version for that run, rebuilds the selected commit, and collects the four smoke-tested archives and their checksums. The publish job verifies the assets on a draft before making the Release available. A rerun of the publish job can resume the same draft using that run's artifacts. Downloads follow the repository's visibility. [Manual workflow](../.github/workflows/native-candidates.yml)
 
+## Check a source before dispatch
+
+To check a proposed main commit without starting a build, use a current checkout with full history and release tags, Python 3.11 or later, and `gh` authenticated for read access to Actions and releases. Set `SOURCE_COMMIT` to the full SHA. Run from the repository root.
+
+```sh
+GH_REPO=twpochuan/trail-core python3 -B tools/release_version.py "$SOURCE_COMMIT" patch --require-foundation
+```
+
+The command checks the latest Foundation push for that SHA and previews the version without reserving a tag. If the run [only checked documentation](keelume.md#how-evidence-travels), the command exits with an error. Choose a fully tested SHA and confirm it contains the changes you want to ship. The hosted workflow also checks the dispatch branch, main ancestry and the first supported packaging commit.
+
 ## Reproduce a native candidate
 
 From a clean checkout of the full source commit, run the packager on the matching native host. Use rustup and Python 3.11 or later (older Python versions need `tomli`). Check Git with `git --no-lazy-fetch --version`. If the default Git lacks this option, pass `--git /path/to/git` to select a compatible executable.
