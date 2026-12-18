@@ -24,9 +24,13 @@ Start with two costs visible at `29380a0`. The [existing local observations](cat
 
 ## When to change the core
 
-Record the build, machine, input and response sizes, concurrency, repetitions, read latencies, failures and resource limits. Reserve disk and memory for recovery. Report the largest successful run and why testing stopped. A run that fits one machine establishes no general deployment limit.
+Record the build, machine, input and response sizes, concurrency, repetitions, read latencies, failures and resource limits. Preserve failed attempts including `store_busy` when extending [the measurement helper](../tools/measure_workload.py), which currently stops on a nonzero exit. Reserve disk and memory for recovery. Report the largest successful run and why testing stopped. A run that fits one machine establishes no general deployment limit.
 
-For writers submitting disjoint sets of new events, each sampled cut should contain all or none of each packet and every update acknowledged before capture began. Check old pins, incoming citations and catch-up against a full replay of that cut. Event packets omit local cuts, refs and receipts. Check these separately against saved observations on a [restored backup](recovery.md#take-a-snapshot-and-rehearse-recovery) before recapturing. Retain the [interruption and retry controls](event-pages.md#storage-and-trust).
+**Check each sampled cut.** Start from a common baseline. Assign separate objects to writers and verify that their new revision IDs are disjoint before timing. Record write and capture intervals on one monotonic clock. Read every [`all` page](event-pages.md#request-and-response) at the saved cut and compare the IDs and bodies with the baseline and generated packets. Include every successful update acknowledged before capture began. Exclude packets first sent after capture returned. Each overlapping packet must appear in full or be absent.
+
+After a later write, read the original cut again and require identical results. Compare old pins, incoming citations and catch-up with a full replay of the same cut. A live `event export` can include later writes.
+
+**Check recovery separately.** Event packets omit cuts, refs and receipts. Pause writers and back up a store with a saved cut and at least one accepted ref update. On the [restored copy](recovery.md#take-a-snapshot-and-rehearse-recovery), compare the saved read, ref target, generation and receipt with the original observations before capturing again. Retain the [interruption and retry controls](event-pages.md#storage-and-trust).
 
 If a repeatable result misses a downstream budget, compare the smallest local fix on identical inputs, including write and rebuild costs. Preserve existing APIs, wire formats, schema and crate boundaries. If the budget is unknown or the benefit does not justify the upkeep, record the evidence and stop. Consider a new shared concept only when actual applications demonstrate a common gap.
 
@@ -57,7 +61,7 @@ The three crates have four distinct direct external dependencies in total. The s
 
 ### Planning estimates
 
-These subjective scores out of ten express design risk and maintenance judgment. They carry no acceptance thresholds.
+These subjective scores out of ten capture design risk and maintenance judgment at `29380a0`. They carry no acceptance thresholds.
 
 | Perspective | Estimate |
 |---|---|
