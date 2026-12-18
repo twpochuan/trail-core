@@ -56,6 +56,16 @@ Alex records a decision about a file. Blair reviews that revision. From Alex's c
 
 Use the [two-reader exercise](docs/m3-history-reads.md#two-readers-one-correction) and [incremental checks](tests/event_changes.py) as controls for measurement and compatibility. Cursors remain opaque to callers.
 
+## M3.5 - Scalability and operational validation
+
+**Provisional.** How much history can a local store retain while writers keep making progress and a reader can still recover on time? The [validation plan](docs/m3-5-validation-plan.md) combines capacity, concurrent access and heavily cited revisions in one workload. It sets no capacity guarantee or release requirement.
+
+1. **Measure capacity.** Grow the retained history in stages. Measure disk use, peak memory and recovery time, especially during full integrity checks.
+2. **Mix reads and writes.** Submit distinct updates while other clients capture cuts, read exact revisions and look up incoming citations. Measure how capture affects other writers.
+3. **Optimize only a demonstrated bottleneck.** Compare repeatable results with a consumer's budget. Prefer a local change that preserves the API, formats and architecture. Keeping the implementation unchanged is a valid outcome.
+
+Measure retention costs before considering archives. Applications coordinate their own saves and retries. M4 still has its own [trigger](#when-to-expand).
+
 ## When to expand
 
 These are independent triggers. A small team can need arbitration before incremental sync. A large community can exchange evidence through pull requests while retaining separate publishing authorities.
