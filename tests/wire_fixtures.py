@@ -98,6 +98,7 @@ def check_reader():
 def check(binary, directory, records, labels, expected):
     client = Client(binary, directory)
     client.run("init")
+    identity = []
     for name, body in records.items():
         path = FIXTURES / "valid" / (name + ".json")
         digest = labels[name]
@@ -106,6 +107,7 @@ def check(binary, directory, records, labels, expected):
         replayed = client.ingest(body)
         assert replayed == digest
         assert client.read(body, digest) == path.with_suffix(".jcs").read_bytes() + b"\n"
+        identity.append(name)
 
     before = client.run("event", "export")
     rejected = {}
@@ -125,27 +127,30 @@ def check(binary, directory, records, labels, expected):
     assert left_rev != right_rev
     assert client.read(right, revision(right)) == canonical(right) + b"\n"
     assert client.read(source, labels["S1"]) == canonical(source) + b"\n"
+    identity.append("unicode")
 
     # Array order contributes to identity, including inside unfamiliar annotations.
     forward = {**child, "annotations": {"custom/data": [1, 2]}}
     backward = {**child, "annotations": {"custom/data": [2, 1]}}
     forward_rev, backward_rev = client.ingest(forward), client.ingest(backward)
     assert forward_rev != backward_rev
-    for invalid, code in [
-        ({**source, "object": {**source["object"], "object_ulid": "not-a-ulid"}}, "invalid_event"),
-        ({**source, "kind": "invalid"}, "invalid_event"),
-        ({**source, "annotations": {"no_namespace": 1}}, "invalid_event"),
-        ({**records["D1"], "edges": records["D1"]["edges"] * 2}, "invalid_event"),
-        ({**child, "parents": sorted([labels["D1"], labels["S1"]], reverse=True)}, "invalid_event"),
-        ({**child, "annotations": {"core/anchors": [{"target": {"scheme": "git-path"}, "at": {}}]}},
-         "invalid_event"),
+    identity.append("array_order")
+    for name, invalid in [
+        ("bad_ulid", {**source, "object": {**source["object"], "object_ulid": "not-a-ulid"}}),
+        ("bad_kind", {**source, "kind": "invalid"}),
+        ("bad_annotation", {**source, "annotations": {"no_namespace": 1}}),
+        ("duplicate_edge", {**records["D1"], "edges": records["D1"]["edges"] * 2}),
+        ("unsorted_parents", {**child, "parents": sorted([labels["D1"], labels["S1"]], reverse=True)}),
+        ("bad_anchor", {**child, "annotations": {"core/anchors": [
+            {"target": {"scheme": "git-path"}, "at": {}}]}}),
     ]:
-        client.run("event", "ingest", "-", data=canonical(invalid), error=code)
+        client.run("event", "ingest", "-", data=canonical(invalid), error="invalid_event")
         client.read(invalid, revision(invalid), error="revision_not_found")
+        identity.append(name)
 
     case = json.loads((FIXTURES / "cas/claim.json").read_bytes())
     assert case["target"] == {**records["D1"]["object"], "revision_id": labels["D1"]}
-    return rejected.keys()
+    return rejected.keys(), identity
 
 
 if __name__ == "__main__":
@@ -157,12 +162,16 @@ if __name__ == "__main__":
     records, labels, expected = check_reader()
     if args.bin:
         with tempfile.TemporaryDirectory(prefix="trail-wire-") as store:
-            completed = check(args.bin.resolve(strict=True), store, records, labels, expected)
-        assert completed is not None, "Wire checks did not finish"
+            completed, identity = check(args.bin.resolve(strict=True), store, records, labels, expected)
         assert completed == expected.keys(), expected.keys() ^ completed
+        assert identity == [
+            "S1", "D1", "R1", "R2", "unicode", "array_order",
+            "bad_ulid", "bad_kind", "bad_annotation", "duplicate_edge", "unsorted_parents", "bad_anchor",
+        ], identity
         print("Draft 2 fixtures, recorded hashes, exact CLI readback and input errors passed.")
         if directory := os.environ.get("TRAIL_JUNIT_DIR"):
             # Isolated Python omits the script directory from the import path.
             sys.path.insert(0, str(ROOT / "tests"))
             from native_junit import write_junit
             write_junit(directory, "wire", "invalid", completed)
+            write_junit(directory, "identity", "tests.wire_fixtures", identity)

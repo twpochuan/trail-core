@@ -1,0 +1,8 @@
+statement = "Preserve WP-01 history and authority during migration, isolate a restore from its source and reject unknown store versions."
+
+[verify.linux_x64]
+check = "suite_linux_x64"
+cases = [
+    ["tests.recovery", "legacy"],
+    ["tests.store_exchange", "schema"],
+]

@@ -1,0 +1,7 @@
+statement = "A clean Git merge of competing proposals preserves both trail heads and the review of the earlier revision."
+
+[verify.linux_x64]
+check = "suite_linux_x64"
+cases = [
+    ["tests.git_exchange", "competing_proposals"],
+]

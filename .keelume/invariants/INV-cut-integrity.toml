@@ -1,0 +1,8 @@
+statement = "Reject unavailable cuts, mismatched cursors and the tested boundary and membership damage. Discriminate divergent restores and independent authorities."
+
+[verify.linux_x64]
+check = "suite_linux_x64"
+cases = [
+    ["tests.event_pages", "restored_branches"],
+    ["tests.event_pages", "damaged_capture"],
+]

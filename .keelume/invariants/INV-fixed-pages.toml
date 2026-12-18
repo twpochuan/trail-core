@@ -1,0 +1,9 @@
+statement = "Bounded pages agree with a fixed local cut across writes, forks and late targets. Distinguish empty, unfinished and oversized reads."
+
+[verify.linux_x64]
+check = "suite_linux_x64"
+cases = [
+    ["tests.event_pages", "fixed_read"],
+    ["tests.event_pages", "byte_limits"],
+    ["tests.event_pages", "fork_and_missing_target"],
+]

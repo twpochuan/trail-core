@@ -7,6 +7,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from git_environment import isolate_git
+from native_cases import finish
 
 ID = "00112233-4455-4677-8899-aabbccddeeff"
 OTHER = "00112233-4455-4677-8899-aabbccddee00"
@@ -80,6 +81,8 @@ def run(binary, git, root, fmt):
     trail("brief", "open", "-", body={**anchor, "at": {**anchor["at"], "blob": "0" * len(blob)}},
           code="pin_mismatch")
     trail("--repo-id", OTHER, "brief", "open", "-", body=anchor, code="repo_id_mismatch")
+    foreign = {**anchor, "target": {**anchor["target"], "repo": OTHER}}
+    trail("brief", "open", "-", body=foreign, code="repo_id_mismatch")
     trail("--binding", "unknown-ref", "--repo-id", ID, "brief", "open", "-", body=anchor,
           code="commit_unavailable")
     trail("brief", "open", "-", body=anchor, exe=root / "no-such-git", code="git_unavailable")
@@ -111,10 +114,19 @@ def run(binary, git, root, fmt):
     g("update-index", "--cacheinfo", "100755", blob, PATH)
     g("commit", "-qm", "Change the executable bit only")
     check("HEAD", "file_unchanged")
+    # File status covers the whole blob, even when the pinned lines are unchanged.
+    edited = g("hash-object", "-w", "--stdin", data=BYTES.replace(b"setup", b"new setup", 1))
+    g("update-index", "--cacheinfo", "100755", edited.decode().strip(), PATH)
+    g("commit", "-qm", "Edit only the uncited first line")
+    check("HEAD", "file_changed")
+    assert trail("--binding", original, "brief", "open", "-", body=anchor) == b"old passage\r\nlast line"
     g("add", "--", PATH)
     g("commit", "-qm", "Revise the cited evidence")
     selected = g("rev-parse", "HEAD").decode().strip()
     assert check(selected, "file_changed")["comparison_commit"] == selected
+    # Both objects exist, but this commit does not bind the old blob at that path.
+    shifted = {**anchor, "at": {**anchor["at"], "commit": selected}}
+    trail("--binding", original, "brief", "open", "-", body=shifted, code="pin_mismatch")
     check("--not-a-revision", "commit_unavailable")
     assert check(blob, "commit_unavailable")["comparison_commit"] is None
     assert trail("--binding", original, "brief", "open", "-", body=anchor) == b"old passage\r\nlast line"
@@ -171,6 +183,7 @@ def run(binary, git, root, fmt):
     g("commit", "-qm", "Remove tracked identity")
     trail("brief", "open", "-", body=anchor, code="repo_id_missing")
     assert trail("--repo-id", ID, "brief", "open", "-", body=anchor) == b"old passage\r\nlast line"
+    return anchor["at"]["object_format"]
 
 
 if __name__ == "__main__":
@@ -178,8 +191,12 @@ if __name__ == "__main__":
     parser.add_argument("--bin", type=Path, required=True)
     parser.add_argument("--git", required=True)
     args = parser.parse_args()
+    if not __debug__:
+        raise SystemExit("Python assertions are required")
     isolate_git(args.git)
+    completed = []
     with TemporaryDirectory(prefix="trail-immutable-git-") as temp:
         for storage_format in ("sha1", "sha256"):
-            run(args.bin.resolve(), args.git, Path(temp), storage_format)
+            completed.append(run(args.bin.resolve(), args.git, Path(temp), storage_format))
+    finish("git_cases", completed, ("sha1", "sha256"))
     print("PASS immutable Git cases")

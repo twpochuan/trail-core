@@ -8,6 +8,7 @@ import tempfile
 
 from brief_cases import Case, GUIDE, PASSAGE, REPO_ID, ROOT, at_coordinate, run, same_items
 from git_environment import isolate_git
+from native_cases import finish
 from wire_fixtures import Client, canonical, revision
 
 
@@ -127,7 +128,7 @@ def exchange(case):
     assert independent(case, candidate, keep, report)["error"] == "object_unavailable"
     Client(case.binary, case.store).run("--git", case.git_exe, "--repo", case.repo,
                                        "brief", "open", "-", data=canonical(anchor), error="object_unavailable")
-    print("PASS clean Git merge, competing revisions, retained adoption and unavailable passage")
+    return "competing_proposals"
 
 
 if __name__ == "__main__":
@@ -135,6 +136,10 @@ if __name__ == "__main__":
     parser.add_argument("--bin", required=True, type=Path)
     parser.add_argument("--git", default=os.environ.get("TRAIL_GIT", "git"))
     args = parser.parse_args()
+    if not __debug__:
+        raise SystemExit("Python assertions are required")
     isolate_git(args.git)
     with tempfile.TemporaryDirectory(prefix="trail-exchange-") as directory:
-        exchange(Case(Path(directory), args.bin.resolve(strict=True), args.git))
+        completed = exchange(Case(Path(directory), args.bin.resolve(strict=True), args.git))
+    finish("git_exchange", [completed], ("competing_proposals",))
+    print("PASS clean Git merge, competing revisions, retained adoption and unavailable passage")

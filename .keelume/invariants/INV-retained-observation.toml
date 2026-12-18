@@ -1,0 +1,7 @@
+statement = "Replay the recorded decision and historical Git evidence from retained inputs and check the observations with the independent reader."
+
+[verify.linux_x64]
+check = "suite_linux_x64"
+cases = [
+    ["tests.real_handoff", "handoff_replay"],
+]

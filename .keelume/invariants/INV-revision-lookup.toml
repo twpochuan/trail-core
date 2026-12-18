@@ -1,0 +1,7 @@
+statement = "Resolve exact revisions and incoming edges by the full coordinate, retain fork heads and return ambiguous alias matches."
+
+[verify.linux_x64]
+check = "suite_linux_x64"
+cases = [
+    ["tests.store_exchange", "queries"],
+]

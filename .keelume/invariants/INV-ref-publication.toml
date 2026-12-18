@@ -1,0 +1,8 @@
+statement = "An authority checks generations across claims, clears and races. Preserve accepted intent and reply for read-only receipt inspection, even after a later write."
+
+[verify.linux_x64]
+check = "suite_linux_x64"
+cases = [
+    ["tests.store_exchange", "cas"],
+    ["tests.store_exchange", "receipt"],
+]

@@ -1,6 +1,5 @@
 """Optionally report completed native checks after verification and cleanup."""
 import hashlib
-import os
 from pathlib import Path
 import re
 import sys
@@ -22,14 +21,13 @@ def write_junit(directory, suite, classname, completed):
             output.write(data)
         # A file can exist even if close failed. Issue the digest only after success.
         digest = hashlib.sha256(data).hexdigest()
-        if step := os.environ.get("GITHUB_OUTPUT"):
-            try:
-                with open(step, "a", encoding="utf-8") as outputs:
-                    print(f"{suite}_sha256={digest}", file=outputs)
-            except OSError:
-                # A failed close can leave a readable digest. Withdraw our file.
-                report.unlink()
-                raise
+        try:
+            with report.with_suffix(".sha256").open("x", encoding="ascii", newline="\n") as output:
+                print(digest, file=output)
+        except OSError:
+            # Even a failed close can leave a readable digest. Withdraw the XML.
+            report.unlink()
+            raise
     except OSError as error:
         print(f"JUnit {suite} unavailable: {type(error).__name__}", file=sys.stderr)
         return

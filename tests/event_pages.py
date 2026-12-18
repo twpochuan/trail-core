@@ -8,7 +8,8 @@ import sqlite3
 import tempfile
 
 from history_reads import correction, deliver
-from store_exchange import canonical, coordinate, fixture, init, response, revision
+from native_cases import finish
+from store_exchange import accept, canonical, coordinate, fixture, init, response, revision
 from wire_fixtures import Client
 
 
@@ -32,7 +33,7 @@ def page(client, req, error=None):
     assert set(result) == {"items", "next", "cut"} and result["cut"] == req["cut"]
     # Outer member order can vary with the application's serde_json features.
     assert raw.endswith(b"\n") and len(raw) == len(canonical(result)) + 1 <= req["max_bytes"]
-    assert len(result["items"]) <= req["limit"]
+    assert isinstance(result["items"], list) and len(result["items"]) <= req["limit"]
     for item in result["items"]:
         assert type(item["current"]) is bool and revision(item["body"]) == item["revision_id"]
     if result["next"] is not None:
@@ -75,6 +76,10 @@ def fixed_read(binary, root):
     req = request(a, query)
     first = page(client, req)
     assert first["next"] and len(first["items"]) == 1
+    # Publishing a ref and its receipt must leave the event cut unchanged.
+    accept(client, dict(op="cas", ref_key="refs/choice", caller="editor", request_id="choose",
+                        expected_generation=0, target=coordinate(r["E1"])), 1)
+    assert capture(client, 3) == a
     deliver(client, change, 2)
     b = capture(client, 5)
     deliver(client, change, 0)
@@ -108,6 +113,7 @@ def fixed_read(binary, root):
         assert page(db, req) == first
         assert page(db, request(a, query, first["next"])) == last
         assert traverse(db, request(b)) == expected(start, change)
+    return "fixed_read"
 
 
 def byte_limits(binary, root):
@@ -143,6 +149,7 @@ def byte_limits(binary, root):
     retry = {**req, "after": previous["next"]}
     page(client, retry, "page_too_small")
     assert page(client, {**retry, "max_bytes": 16384})["items"] == expected([large])
+    return "byte_limits"
 
 
 def fork_and_missing_target(binary, root):
@@ -167,9 +174,12 @@ def fork_and_missing_target(binary, root):
             assert traverse(client, request(cut, {"exact": pin})) == [x for x in rows if x["body"] == target]
         obj = old["object"]
         assert traverse(client, request(cut, {"object": obj})) == [x for x in rows if x["body"]["object"] == obj]
-        wrong = {**obj, "revision_id": revision(source)}
-        for key in ("exact", "incoming"):
-            assert traverse(client, request(cut, {key: wrong})) == []
+        # R1 shares S1's ULID and D1 shares S1's origin.
+        for other in (obj, decision["object"]):
+            wrong = {**other, "revision_id": revision(source)}
+            for key in ("exact", "incoming"):
+                assert traverse(client, request(cut, {key: wrong})) == []
+    return "fork_and_missing_target"
 
 
 def restored_branches(binary, root):
@@ -179,6 +189,15 @@ def restored_branches(binary, root):
     deliver(original, initial, 2)
     a = capture(original, 2)
     first = page(original, request(a))
+    # An independent authority has the same events but cannot resume our read.
+    peer = init(binary, root / "peer")
+    packet = original.run("event", "export")
+    peer.run("event", "import", "-", data=packet)
+    assert peer.run("event", "export") == packet
+    peer_cut = capture(peer, 2)
+    assert peer_cut != a
+    page(peer, request(a), "cut_unavailable")
+    page(peer, request(peer_cut, after=first["next"]), "invalid_cursor")
     original.run("store", "backup", root / "base")
     saved = Client(binary, root / "base")
     branches = []
@@ -201,6 +220,7 @@ def restored_branches(binary, root):
     page(right, request(b, after=position), "cut_unavailable")
     page(right, request(c, after=position), "invalid_cursor")
     page(saved, request(b, after=position), "cut_unavailable")
+    return "restored_branches"
 
 
 def damaged_capture(binary, root):
@@ -238,6 +258,7 @@ def damaged_capture(binary, root):
                 ("store", "backup", root / "bad-copy")):
         client.run(*cmd, error="damaged_history")
     assert not (root / "bad-copy/trail.sqlite3").exists()
+    return "damaged_capture"
 
 
 if __name__ == "__main__":
@@ -247,6 +268,10 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Python assertions are required")
     with tempfile.TemporaryDirectory(prefix="trail-pages-") as directory:
+        binary = args.bin.resolve(strict=True)
+        completed = []
         for exercise in (fixed_read, byte_limits, fork_and_missing_target, restored_branches, damaged_capture):
-            exercise(args.bin.resolve(strict=True), Path(directory))
+            completed.append(exercise(binary, Path(directory)))
+    finish("event_pages", completed, ("fixed_read", "byte_limits", "fork_and_missing_target",
+                                      "restored_branches", "damaged_capture"))
     print("PASS fixed pages, byte budgets, forks, missing targets and retained cut checks")

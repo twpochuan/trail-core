@@ -1,0 +1,8 @@
+statement = "Preserve the permitted inputs needed to reconstruct the example readers' views across exchange and rebuild. Distinguish missing evidence from a recorded observation."
+
+[verify.linux_x64]
+check = "suite_linux_x64"
+cases = [
+    ["tests.reconstruction", "calendars"],
+    ["tests.reconstruction", "replay"],
+]

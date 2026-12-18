@@ -7,6 +7,7 @@ import tempfile
 
 from event_pages import capture, expected, page, request, traverse
 from history_reads import correction, deliver, key, verify
+from native_cases import finish
 from store_exchange import canonical, coordinate, fixture, init, packet, response, revision
 from wire_fixtures import Client, ROOT, load_json
 
@@ -113,6 +114,7 @@ def interrupted(binary, root):
     pending.replace(position)
     assert position.read_text(encoding="ascii") == c
     assert receiver.run("event", "export") == sender.run("event", "export")
+    return "interrupted"
 
 
 def late_review(binary, root):
@@ -134,6 +136,7 @@ def late_review(binary, root):
     assert canonical(incoming) == canonical([
         {"source": coordinate(review["body"]), "to": coordinate(target), "current": True,
          "verb": review["body"]["edges"][0]["verb"]}])
+    return "late_review"
 
 
 def gap(binary, root):
@@ -201,6 +204,7 @@ def gap(binary, root):
     page(left, changes(empty, b), "damaged_history")
     for after in (None, part["next"]):
         page(left, changes(a, b, after=after), "damaged_history")
+    return "gap"
 
 
 if __name__ == "__main__":
@@ -210,6 +214,9 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Python assertions are required")
     with tempfile.TemporaryDirectory(prefix="trail-changes-") as directory:
+        binary = args.bin.resolve(strict=True)
+        completed = []
         for exercise in (interrupted, late_review, gap):
-            exercise(args.bin.resolve(strict=True), Path(directory))
+            completed.append(exercise(binary, Path(directory)))
+    finish("event_changes", completed, ("interrupted", "late_review", "gap"))
     print("PASS bounded event changes, interrupted delivery, replay, late review and new baseline")

@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 
+from native_cases import finish
 from store_exchange import coordinate, fixture, packet, response
 from wire_fixtures import Client, FIXTURES, ROOT, canonical, revision
 
@@ -37,6 +38,7 @@ def exercise(binary, root, mode):
     source, decision, old, new = (fixture(n) for n in ("S1", "D1", "R1", "R2"))
     response(live, "event", "import", "-", body=packet(source, decision, old))
     with closing(sqlite3.connect(path)) as reader:
+        assert reader.execute("PRAGMA journal_mode").fetchone() == (mode,)
         if mode == "wal":
             reader.execute("BEGIN")
             assert reader.execute("SELECT count(*) FROM events").fetchone() == (3,)
@@ -70,6 +72,8 @@ def exercise(binary, root, mode):
         db.executescript("DELETE FROM event_strings; DROP VIEW object_heads;")
     copy.run("store", "check", error="index_mismatch")
     assert response(copy, "store", "rebuild") == {"code": "ok"}
+    assert live.run("event", "export") == copy.run("event", "export")
+    assert copy.run(*args) == live.run(*args)
     assert response(copy, "alias", "lookup", "-", body=lookup) == aliases
     assert response(copy, "store", "check") == snapshot
 
@@ -106,6 +110,8 @@ def exercise(binary, root, mode):
             db.create_collation("NOCASE", lambda a, b: (b > a) - (b < a))
             db.execute("CREATE INDEX stale_lookup ON event_strings(source COLLATE NOCASE)")
         saved.run("store", "check", error="sqlite_integrity_error")
+        return "delete"
+    return "wal"
 
 
 def legacy(binary, root):
@@ -126,7 +132,18 @@ def legacy(binary, root):
     query = canonical({"op": "receipt", "store_id": authority, "caller": "alex", "request_id": "A"})
     client.run("ref", "receipt", "-", data=query, error="unsupported_store_schema")
     assert path.read_bytes() == original
-    assert response(client, "store", "restore", root / "new")["store_id"] == authority
+    snapshot = dict(code="ok", store_id=authority, events=2, refs=0, receipts=0)
+    assert response(client, "store", "restore", root / "new") == snapshot
+    restored = Client(binary, root / "new")
+    assert response(restored, "store", "check") == snapshot
+    for name in ("R1", "R2"):
+        body = fixture(name)
+        assert restored.read(body, revision(body)) == (FIXTURES / "valid" / f"{name}.jcs").read_bytes() + b"\n"
+    head = fixture("R2")
+    key = head["object"]
+    assert response(restored, "event", "get", key["origin_store_id"], key["object_ulid"]) == [coordinate(head)]
+    lookup = {"op": "lookup_alias", "key": "brief/alias", "value": "notes"}
+    assert response(restored, "alias", "lookup", "-", body=lookup) == {"objects": [key]}
     assert path.read_bytes() == original
     refuse_leaf_loss(client, path, root / "legacy-loss")
     with closing(sqlite3.connect(path)) as db:
@@ -134,6 +151,7 @@ def legacy(binary, root):
     original = path.read_bytes()
     client.run("store", "restore", root / "future", error="unsupported_store_schema")
     assert path.read_bytes() == original and not (root / "future/trail.sqlite3").exists()
+    return "legacy"
 
 
 if __name__ == "__main__":
@@ -142,8 +160,10 @@ if __name__ == "__main__":
     binary = parser.parse_args().bin.resolve(strict=True)
     if not __debug__:
         raise SystemExit("Python assertions are required")
+    completed = []
     with TemporaryDirectory() as temp:
         for journal in ("wal", "delete"):
-            exercise(binary, Path(temp) / journal, journal)
-        legacy(binary, Path(temp))
+            completed.append(exercise(binary, Path(temp) / journal, journal))
+        completed.append(legacy(binary, Path(temp)))
+    finish("recovery", completed, ("wal", "delete", "legacy"))
     print("PASS verified snapshots, later receipts, repair and isolated legacy restore")

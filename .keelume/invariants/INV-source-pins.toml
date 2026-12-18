@@ -1,0 +1,8 @@
+statement = "Read the pinned Git bytes at the original commit in both object formats. Detect a changed blob even outside the quoted lines and distinguish missing or invalid evidence."
+
+[verify.linux_x64]
+check = "suite_linux_x64"
+cases = [
+    ["tests.git_cases", "sha1"],
+    ["tests.git_cases", "sha256"],
+]

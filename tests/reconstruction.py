@@ -5,6 +5,7 @@ import tempfile
 
 from event_pages import capture, expected, page, request, traverse
 from history_reads import deliver
+from native_cases import finish
 from store_exchange import canonical, coordinate, fixture, init, packet, response, revision
 from wire_fixtures import Client
 
@@ -201,6 +202,7 @@ def replay(binary, root):
     assert at(sender, corrected) == expected(first, [r["N2"]])
     exported = response(sender, "event", "export")
     assert canonical(exported) == canonical(packet(*sorted(r.values(), key=revision)))
+    observed = []
     for name, missing in (("all", set()), ("no-rule", {"rule", "later"}), ("no-run", {"run"}),
                           ("unknown-delivery", {"toC"})):
         reader = init(binary, root / name)
@@ -216,7 +218,10 @@ def replay(binary, root):
         reader.run("store", "rebuild")
         observe(reader, cut, r, missing)
         assert capture(reader, len(allowed)) == cut
+        observed.append(name)
+    assert observed == ["all", "no-rule", "no-run", "unknown-delivery"], observed
     assert canonical(response(sender, "event", "export")) == canonical(exported)
+    return "replay"
 
 
 def calendars(binary, root):
@@ -271,6 +276,7 @@ def calendars(binary, root):
     assert gap.run("event", "export") == full
     assert wednesday(gap, cuts[6]) == wednesday(gap, capture(gap, 4)) == {"river": "Open", "port": "Closed"}
     page(gap, request(cuts[7]), "cut_unavailable")
+    return "calendars"
 
 
 if __name__ == "__main__":
@@ -281,6 +287,8 @@ if __name__ == "__main__":
         raise SystemExit("Python assertions are required")
     with tempfile.TemporaryDirectory(prefix="trail-reconstruction-") as directory:
         binary = args.bin.resolve(strict=True)
-        calendars(binary, Path(directory))
-        replay(binary, Path(directory))
+        completed = []
+        for exercise in (calendars, replay):
+            completed.append(exercise(binary, Path(directory)))
+    finish("reconstruction", completed, ("calendars", "replay"))
     print("PASS reconstructed deliveries, time domains, pinned reviews and routing comparisons")
