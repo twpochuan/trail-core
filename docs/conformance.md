@@ -90,7 +90,7 @@ The schema-1 sequence starts with WAL and rollback journals in separate runs. A 
 
 ## Optional Linux x64 evidence
 
-Foundation uses the existing native commands to report selected [M1–M3 commitments](commitment-coverage.md). A separate advisory job runs Keelume 4.1.0 against the tested commit. The original commands, exit codes, final job results and CrateLens check remain authoritative.
+Full Foundation runs use the existing native commands to report selected [M1–M3 commitments](commitment-coverage.md). A separate advisory job runs Keelume 4.1.0 against the tested commit. The original commands, exit codes, final job results and CrateLens check remain authoritative. On [documentation-only runs](keelume.md#how-evidence-travels), Quality compares policy without producing native evidence.
 
 Follow the [handoff and verification procedure](keelume.md#receive-a-batch) to inspect a producer's XML files and map without rerunning the tests. Check the workflow, both commits, one run and attempt, final job status and original digests. Keep Rust-only checks, historical upgrades and measurements separate. Missing evidence and a removed requirement need different decisions.
 

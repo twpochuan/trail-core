@@ -169,7 +169,13 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-Foundation runs on PRs and pushes to `main`. Run `python3 -B tests/release_cases.py` with Python 3.11 or later to check version selection and publication offline. Foundation also builds the CLI and exercises [compatibility and exchange](docs/conformance.md), ref races, recovery, Git comparisons and the recorded handoff on each supported platform. The handoff replay requires full Git history and a Git executable that supports `--no-lazy-fetch`. For the optional offline Lean model, run `python3 tools/check.py --lean` after installing the pinned Lean toolchain, or select an executable with `--lean PATH`. [Foundation workflow](.github/workflows/foundation.yml)
+[Foundation](.github/workflows/foundation.yml) compares the entire PR merge or push to `main` with its event base. When only ordinary, non-executable `.md` files change in `docs/` or at the root (`README.md`, `ROADMAP.md`, `AGENTS.md`), Quality can run alone. It checks whitespace, runs `python3 -B tests/wire_fixtures.py` and compares Keelume policy. Use a backslash for a Markdown hard break because `git diff --check` rejects trailing spaces. These runs produce no native evidence and cannot qualify a [release candidate](docs/native-candidate.md).
+
+Changes to [the M1 contract](docs/m1-contract.md) always run the full suite because the CLI tests use its examples. Mixed changes, Git binary diffs, case collisions and uncertain comparisons also get full checks. New paths with unusual names or more than 200 bytes go through native checkouts, including rename destinations.
+
+On a full run, Quality checks formatting, linting, metadata, CI routing and release behavior. CrateLens and four native jobs then run in parallel. Each platform checks its working tree against the commit, builds the CLI and exercises [compatibility and exchange](docs/conformance.md), ref races, recovery, Git comparisons and the recorded handoff. The handoff replay requires full Git history and a Git executable that supports `--no-lazy-fetch`.
+
+Run `python3 -B tests/ci_scope.py` and `python3 -B tests/release_cases.py` with Python 3.11 or later to check routing, source and version selection, and publication offline. For the optional offline Lean model, run `python3 tools/check.py --lean` after installing the pinned Lean toolchain, or select an executable with `--lean PATH`.
 
 For a change to shipped behavior, review the [commitment inventory](docs/commitment-coverage.md). Foundation uses [Keelume 4.1.0](docs/keelume.md) to compare selected Linux x64 results with the accepted policy. This advisory check requires no local installation.
 

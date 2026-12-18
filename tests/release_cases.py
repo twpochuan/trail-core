@@ -1,4 +1,5 @@
-"""Exercise native toolchain selection, versioning and publication without a network or tags."""
+"""Exercise native toolchain and source selection, versioning and publication offline."""
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import json
 import os
@@ -73,6 +74,74 @@ class ReleaseCases(unittest.TestCase):
             args = SimpleNamespace(manifest=manifest, source_archive=source, source_commit=SOURCE)
             with self.assertRaisesRegex(ValueError, "Manifest compiler differs"):
                 receiver.receive(args, root)
+
+    def test_hosted_version_requires_one_full_foundation_attempt(self):
+        run = dict(id=42, run_attempt=2, event="push", head_branch="main", head_sha=SOURCE,
+                   status="completed", conclusion="success")
+        names = ["Quality", "CrateLens"] + [f"Native tests ({target})" for target in candidate.TARGETS]
+        self.assertCountEqual(versions.FOUNDATION_JOBS, names)
+        jobs = [dict(name=name, run_id=42, run_attempt=2, head_sha=SOURCE, conclusion="success")
+                for name in names]
+        advisory = dict(jobs[0], name="Commitment evidence (advisory)")
+        docs = [jobs[0]] + [dict(job, conclusion="skipped") for job in jobs[1:] + [advisory]]
+
+        def select(runs, results, total=None):
+            output.side_effect = [json.dumps({"workflow_runs": runs}),
+                                  json.dumps({"jobs": results, "total_count": len(results) if total is None else total}),
+                                  "[[]]", '[package]\nversion = "0.1.0"', ""]
+            versions.main()
+
+        with (tempfile.TemporaryDirectory() as directory, redirect_stderr(None), redirect_stdout(None),
+              patch.dict(os.environ, GH_REPO="owner/repo", GITHUB_OUTPUT=f"{directory}/outputs"),
+              patch.object(sys, "argv", ["release_version.py", SOURCE, "patch", "--require-foundation"]),
+              patch.object(versions, "output") as output):
+            path = Path(directory) / "outputs"
+            for reason, runs, results in [
+                ("no run", [], []),
+                ("latest failed", [dict(run, conclusion="failure"), run], jobs),
+                ("PR", [dict(run, event="pull_request")], jobs),
+                ("other branch", [dict(run, head_branch="other")], jobs),
+                ("other commit", [dict(run, head_sha=OLDER)], jobs),
+                ("invalid attempt", [dict(run, run_attempt=None)], jobs),
+                ("docs only", [run], docs),
+                ("duplicate", [run], jobs + [jobs[0]]),
+                ("cancelled", [run], [dict(jobs[0], conclusion="cancelled"), *jobs[1:]]),
+                ("other run", [run], [dict(jobs[0], run_id=41), *jobs[1:]]),
+                ("partial retry", [run], [dict(jobs[0], run_attempt=1), *jobs[1:]]),
+                ("other job SHA", [run], [dict(jobs[0], head_sha=OLDER), *jobs[1:]]),
+            ]:
+                with self.subTest(reason=reason), self.assertRaisesRegex(SystemExit, "^1$"):
+                    select(runs, results)
+            for missing in jobs:
+                with self.subTest(missing=missing["name"]), self.assertRaisesRegex(SystemExit, "^1$"):
+                    select([run], [job for job in jobs if job != missing] + [advisory])
+            with self.assertRaisesRegex(SystemExit, "^1$"):
+                select([run], jobs, total=7)
+            with patch.object(sys, "argv", ["release_version.py", SOURCE, "patch"]):
+                with self.assertRaisesRegex(SystemExit, "^1$"):
+                    select([run], docs)
+            self.assertFalse(path.exists())
+
+            select([run], jobs)
+            select([run], jobs + [dict(advisory, conclusion="failure")])
+            self.assertEqual(path.read_text(), f"source_commit={SOURCE}\nversion=v0.1.0\n" * 2)
+            output.assert_any_call("gh", "api", "repos/owner/repo/actions/workflows/foundation.yml/runs"
+                                   f"?branch=main&event=push&head_sha={SOURCE}&per_page=1")
+            output.assert_any_call("gh", "api", "repos/owner/repo/actions/runs/42/attempts/2/jobs?per_page=100")
+
+    def test_local_preview_checks_foundation_only_on_request(self):
+        args = ["release_version.py", SOURCE, "patch"]
+        with (patch.dict(os.environ, {"GH_REPO": "owner/repo"}, clear=True),
+              patch.object(sys, "argv", args), patch.object(versions, "output") as output,
+              patch("builtins.print") as write, redirect_stderr(None)):
+            output.side_effect = ["[[]]", '[package]\nversion = "0.1.0"', ""]
+            versions.main()
+            write.assert_called_once_with("v0.1.0")
+
+            args.append("--require-foundation")
+            output.side_effect = ['{"workflow_runs": []}']
+            with self.assertRaisesRegex(SystemExit, "^1$"):
+                versions.main()
 
     def test_select_version(self):
         stable = {"tag_name": TAG, "draft": False, "prerelease": False}

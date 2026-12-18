@@ -12,13 +12,51 @@ jobs:
   quality:
     name: Quality
     runs-on: ubuntu-24.04
+    env: &comparison
+      BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      SUBMITTED: ${{ github.event.pull_request.head.sha }}
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+          fetch-depth: 0
+      - name: Classify the full PR merge or push
+        id: scope
+        run: python3 -B tools/ci_scope.py >> "$GITHUB_OUTPUT"
+      - name: Check documentation and read the wire fixtures
+        if: steps.scope.outputs.docs_only == 'true'
+        run: |
+          git diff --check "$BASE" HEAD
+          python3 -B tests/wire_fixtures.py
+      - name: Compare policy only (advisory)
+        id: policy
+        if: ${{ !cancelled() && steps.scope.outputs.docs_only == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: &impact |
+          curl -fsSL --max-time 60 --retry 2 -o keelume.tar.gz \
+            https://github.com/twpochuan/keelume/releases/download/v4.1.0/keelume-v4.1.0-x86_64-unknown-linux-gnu.tar.gz
+          echo '2ac671a8cbcbbac052ba591287cbc9f91ecd0f467eee2e70c0879a7c850cb8ae  keelume.tar.gz' | sha256sum --check
+          tar -xzf keelume.tar.gz keelume
+          ./keelume --version
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/keelume" impact --base "$BASE" --head "$GITHUB_SHA"
+      - name: Summarize documentation checks
+        if: ${{ !cancelled() && steps.scope.outputs.docs_only == 'true' }}
+        run: |
+          echo "Documentation only. Keelume policy comparison ${{ steps.policy.outcome }} (advisory)." >> "$GITHUB_STEP_SUMMARY"
+          echo "No native evidence or release qualification." >> "$GITHUB_STEP_SUMMARY"
+      - name: Check formatting and lints
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Round-trip metadata with unified JSON features
+        if: steps.scope.outputs.docs_only != 'true'
         shell: bash
         run: |
           # A stale libtest filter can succeed with zero tests.
@@ -26,35 +64,32 @@ jobs:
           cargo test -p trail-store --lib --locked --features serde_json/arbitrary_precision \
             "$case_name" -- --exact --format pretty --color never | tee "$RUNNER_TEMP/metadata.log"
           grep -Fx "test $case_name ... ok" "$RUNNER_TEMP/metadata.log"
-      - name: Check release selection and publication offline
-        run: python3 -B tests/release_cases.py
+      - name: Check CI routing, release selection and publication offline
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          python3 -B tests/ci_scope.py
+          python3 -B tests/release_cases.py
 
-  test:
-    name: Native tests (${{ matrix.target }})
-    runs-on: ${{ matrix.runner }}
+  # A skipped matrix never expands into the four names required by branch protection.
+  # Keep full diagnostics even if another Quality step fails.
+  macos:
+    name: Native tests (aarch64-apple-darwin)
+    needs: quality
+    if: ${{ !cancelled() && needs.quality.outputs.docs_only != 'true' }}
+    runs-on: macos-15
     env:
-      PYTHON: ${{ matrix.runner == 'windows-2022' && 'python' || 'python3' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            target: aarch64-apple-darwin
-          - runner: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-          - runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-          - runner: windows-2022
-            target: x86_64-pc-windows-msvc
-    steps:
+      TARGET: aarch64-apple-darwin
+      PYTHON: python3
+    steps: &native_steps
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Verify the native Rust host and Git capabilities
+      - name: Verify the native checkout, Rust host and Git capabilities
         shell: bash
         run: |
-          rustc -vV | grep -Fx 'host: ${{ matrix.target }}'
+          git diff --exit-code --stat HEAD --
+          rustc -vV | grep -Fx "host: $TARGET"
           git --no-lazy-fetch --version
       - run: cargo test --workspace --locked
       - run: cargo build --locked
@@ -71,7 +106,6 @@ jobs:
       - name: Exercise the CLI, Git and independent handoff reader
         shell: bash
         env:
-          TARGET: ${{ matrix.target }}
           TRAIL_BIN: target/debug/trail${{ runner.os == 'Windows' && '.exe' || '' }}
           TRAIL_JUNIT_DIR: ${{ steps.reports.outputs.directory }}
         run: |
@@ -112,7 +146,7 @@ jobs:
             tests/native_candidate.py .github/workflows/native-candidates.yml)
           if [[ -n "$changes" ]]; then
             "$PYTHON" -B tools/package_candidate.py --source . --commit "$(git rev-parse HEAD)" \
-              --target '${{ matrix.target }}' --out "$RUNNER_TEMP/package" --offline
+              --target "$TARGET" --out "$RUNNER_TEMP/package" --offline
           fi
       - name: Bind the Linux x64 reports to the tested commit
         id: evidence
@@ -135,8 +169,40 @@ jobs:
             ${{ steps.reports.outputs.directory }}/*.xml
             ${{ steps.reports.outputs.directory }}/map.json
 
+  linux:
+    name: Native tests (x86_64-unknown-linux-gnu)
+    needs: quality
+    if: ${{ !cancelled() && needs.quality.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    env:
+      TARGET: x86_64-unknown-linux-gnu
+      PYTHON: python3
+    steps: *native_steps
+
+  linux-arm:
+    name: Native tests (aarch64-unknown-linux-gnu)
+    needs: quality
+    if: ${{ !cancelled() && needs.quality.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04-arm
+    env:
+      TARGET: aarch64-unknown-linux-gnu
+      PYTHON: python3
+    steps: *native_steps
+
+  windows:
+    name: Native tests (x86_64-pc-windows-msvc)
+    needs: quality
+    if: ${{ !cancelled() && needs.quality.outputs.docs_only != 'true' }}
+    runs-on: windows-2022
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      PYTHON: python
+    steps: *native_steps
+
   architecture:
     name: CrateLens
+    needs: quality
+    if: ${{ !cancelled() && needs.quality.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -150,16 +216,14 @@ jobs:
 
   keelume:
     name: Commitment evidence (advisory)
-    needs: [quality, test, architecture]
+    needs: [quality, macos, linux, linux-arm, windows, architecture]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     continue-on-error: true
     defaults:
       run:
         shell: bash
-    env:
-      BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-      SUBMITTED: ${{ github.event.pull_request.head.sha }}
+    env: *comparison
     steps:
       - uses: actions/checkout@v5
         with:
@@ -177,14 +241,7 @@ jobs:
           python3 -B tests/evidence_cases.py
       - name: Compare the accepted policy with the tested commit
         working-directory: ${{ runner.temp }}
-        run: |
-          curl -fsSL --max-time 60 --retry 2 -o keelume.tar.gz \
-            https://github.com/twpochuan/keelume/releases/download/v4.1.0/keelume-v4.1.0-x86_64-unknown-linux-gnu.tar.gz
-          echo '2ac671a8cbcbbac052ba591287cbc9f91ecd0f467eee2e70c0879a7c850cb8ae  keelume.tar.gz' | sha256sum --check
-          tar -xzf keelume.tar.gz keelume
-          ./keelume --version
-          cd "$GITHUB_WORKSPACE"
-          "$RUNNER_TEMP/keelume" impact --base "$BASE" --head "$GITHUB_SHA"
+        run: *impact
       - uses: actions/download-artifact@v8.0.2
         with:
           name: native-linux-x64-${{ github.run_id }}-${{ github.run_attempt }}
