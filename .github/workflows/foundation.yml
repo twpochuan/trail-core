@@ -85,9 +85,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Verify the native Rust host and Git capabilities
+      - name: Verify the native checkout, Rust host and Git capabilities
         shell: bash
         run: |
+          git diff --exit-code --stat HEAD --
           rustc -vV | grep -Fx "host: $TARGET"
           git --no-lazy-fetch --version
       - run: cargo test --workspace --locked

@@ -8,6 +8,13 @@ def git(*args):
     return subprocess.check_output(["git", *args])
 
 
+def ordinary_name(name):
+    # Let native hosts try unusual new names, including Windows device names.
+    stem = name.partition(b".")[0].rstrip().lower()
+    return (re.fullmatch(rb"[a-zA-Z0-9._ -]+", name) is not None and not name.endswith((b".", b" "))
+            and not re.fullmatch(rb"con|prn|aux|nul|com[0-9]|lpt[0-9]", stem))
+
+
 def docs_only():
     event = os.environ.get("GITHUB_EVENT_NAME")
     base = os.environ.get("BASE", "")
@@ -24,7 +31,8 @@ def docs_only():
         return False
 
     # Inspect both sides of moves, including mode changes. Keep paths as NUL-delimited bytes.
-    raw = git("diff", "--raw", "-z", "--no-renames", "--ignore-submodules=none", base, head, "--")
+    options = ("-z", "--no-renames", "--ignore-submodules=none", base, head, "--")
+    raw = git("diff", "--raw", *options)
     if not raw.endswith(b"\0"):
         return False
     fields = raw[:-1].split(b"\0")
@@ -37,7 +45,17 @@ def docs_only():
         # The published examples in the M1 contract are CLI test inputs.
         if path.lower() == b"docs/m1-contract.md" or not (path.startswith(b"docs/") and path.endswith(b".md")):
             return False
-    return True
+        if status == b"A" and not all(ordinary_name(name) for name in path.split(b"/")):
+            return False
+
+    # A case-insensitive checkout can lose a file or conflate a directory with a file.
+    paths = git("ls-tree", "-rtz", "--name-only", head, "--", "docs").lower().split(b"\0")
+    if len(paths) != len(set(paths)):
+        return False
+
+    # Binary changes have no line counts, even if the path ends in .md.
+    stats = git("diff", "--numstat", *options)
+    return bool(stats) and not any(row.startswith(b"-\t-\t") for row in stats.split(b"\0"))
 
 
 if __name__ == "__main__":

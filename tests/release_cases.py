@@ -84,7 +84,7 @@ class ReleaseCases(unittest.TestCase):
         jobs = [dict(name=name, run_id=42, run_attempt=2, head_sha=SOURCE, conclusion="success")
                 for name in names]
         advisory = dict(jobs[0], name="Commitment evidence (advisory)")
-        docs = [jobs[0], *(dict(job, conclusion="skipped") for job in jobs[1:]), advisory]
+        docs = [jobs[0]] + [dict(job, conclusion="skipped") for job in jobs[1:] + [advisory]]
 
         def select(runs, results, total=None):
             output.side_effect = [json.dumps({"workflow_runs": runs}),
@@ -116,11 +116,14 @@ class ReleaseCases(unittest.TestCase):
                     select(runs, results)
             with self.assertRaisesRegex(SystemExit, "^1$"):
                 select([run], jobs, total=7)
+            with patch.object(sys, "argv", ["release_version.py", SOURCE, "patch"]):
+                with self.assertRaisesRegex(SystemExit, "^1$"):
+                    select([run], docs)
             self.assertFalse(path.exists())
 
             select([run], jobs)
             select([run], jobs + [dict(advisory, conclusion="failure")])
-            self.assertEqual(path.read_text(), "version=v0.1.0\n" * 2)
+            self.assertEqual(path.read_text(), f"source_commit={SOURCE}\nversion=v0.1.0\n" * 2)
             output.assert_any_call("gh", "api", "repos/owner/repo/actions/workflows/foundation.yml/runs"
                                    f"?branch=main&event=push&head_sha={SOURCE}&per_page=1")
             output.assert_any_call("gh", "api", "repos/owner/repo/actions/runs/42/attempts/2/jobs?per_page=100")

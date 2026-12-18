@@ -59,7 +59,6 @@ jobs:
             exit 1
           fi
           python3 -B tools/release_version.py "$SOURCE_COMMIT" "$BUMP" --require-foundation
-          echo "source_commit=$SOURCE_COMMIT" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.target }}

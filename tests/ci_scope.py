@@ -44,7 +44,7 @@ class ScopeCases(unittest.TestCase):
         self.assertEqual(result.stdout, f"docs_only={str(expected).lower()}\n", result.stderr)
 
     def test_whole_push(self):
-        docs = self.commit("README.md", "AGENTS.md", "ROADMAP.md", "docs/note.md", "docs/sub/guide.md")
+        docs = self.commit("README.md", "AGENTS.md", "ROADMAP.md", "docs/note.md", "docs/sub/README.md")
         self.check(True)
         code = self.commit("src/main.rs")
         self.commit("README.md")
@@ -82,11 +82,24 @@ class ScopeCases(unittest.TestCase):
                 head = self.commit(name, "README.md")
                 self.check(False, BASE=base)
                 base = head
-        # A second spelling aliases the contract on case-insensitive filesystems.
-        blob = self.git("rev-parse", "HEAD:docs/m1-contract.md")
-        self.git("update-index", "--add", "--cacheinfo", "100644", blob, "docs/M1-Contract.md")
+
+    def test_new_paths_that_need_a_native_checkout(self):
+        # Exercise Git names directly without checking them out on this host.
+        base = self.commit("docs/recovery.md")
+        blob = self.git("rev-parse", "HEAD:README.md")
+        for name in ("docs/M1-Contract.md", "docs/con.md", "docs/LPT1/note.md", "docs/file:note.md",
+                     "docs/trailing./note.md", "docs/Recovery.md"):
+            with self.subTest(path=name):
+                self.git("read-tree", base)
+                self.git("update-index", "--add", "--cacheinfo", "100644", blob, name)
+                self.commit()
+                self.check(False, BASE=base)
+
+    def test_binary_markdown(self):
+        (self.repo / "README.md").write_bytes(b"binary\x00data")
+        self.git("add", "README.md")
         self.commit()
-        self.check(False, BASE=base)
+        self.check(False)
 
     def test_renames_and_non_regular_entries(self):
         self.git("mv", "README.md", "docs/guide.md")

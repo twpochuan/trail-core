@@ -95,13 +95,15 @@ def main():
     parser.add_argument("source", help="Full source commit ID")
     parser.add_argument("bump", choices=("patch", "minor", "major"))
     parser.add_argument("--require-foundation", action="store_true",
-                        help="Require all six Foundation jobs for a hosted candidate or release")
+                        help="Check all six Foundation jobs when previewing a version locally")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-f0-9]{40}", args.source):
         parser.error("Supply the full source commit ID")
     repo = os.environ["GH_REPO"]
+    # Only a verified source may reach the packaging jobs, even if the caller omits the flag.
+    github_output = os.environ.get("GITHUB_OUTPUT")
     try:
-        if args.require_foundation:
+        if github_output is not None or args.require_foundation:
             require_foundation(repo, args.source)
         pages = json.loads(output("gh", "api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"))
         releases = [release for page in pages for release in page]
@@ -109,8 +111,9 @@ def main():
     except ValueError as error:
         parser.exit(1, f"{error}\n")
     print(version)
-    if "GITHUB_OUTPUT" in os.environ:
-        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+    if github_output is not None:
+        with open(github_output, "a", encoding="utf-8") as out:
+            print(f"source_commit={args.source}", file=out)
             print(f"version={version}", file=out)
 
 
