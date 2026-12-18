@@ -6,11 +6,15 @@ import re
 import subprocess
 import tomllib
 
-from package_candidate import TARGETS
-
 
 NUMBER = r"(0|[1-9][0-9]*)"
 STABLE_TAG = re.compile(rf"v{NUMBER}\.{NUMBER}\.{NUMBER}")
+# The six protected check names also identify eligible historical runs.
+FOUNDATION_JOBS = (
+    "Quality", "CrateLens",
+    "Native tests (aarch64-apple-darwin)", "Native tests (x86_64-unknown-linux-gnu)",
+    "Native tests (aarch64-unknown-linux-gnu)", "Native tests (x86_64-pc-windows-msvc)",
+)
 
 
 def output(*args):
@@ -34,8 +38,7 @@ def require_foundation(repo, source):
     jobs = page["jobs"]
     if len(jobs) != page["total_count"]:
         raise ValueError("Incomplete Foundation job list.")
-    required = ["Quality", "CrateLens", *(f"Native tests ({target})" for target in TARGETS)]
-    for name in required:
+    for name in FOUNDATION_JOBS:
         matches = [job for job in jobs if job["name"] == name]
         if len(matches) != 1:
             raise ValueError(f"Expected exactly one {name} job in Foundation run {run_id}, attempt {attempt}.")

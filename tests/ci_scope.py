@@ -88,7 +88,7 @@ class ScopeCases(unittest.TestCase):
         base = self.commit("docs/recovery.md")
         blob = self.git("rev-parse", "HEAD:README.md")
         for name in ("docs/M1-Contract.md", "docs/con.md", "docs/LPT1/note.md", "docs/file:note.md",
-                     "docs/trailing./note.md", "docs/Recovery.md"):
+                     "docs/trailing./note.md", "docs/Recovery.md", "docs/" + "section/" * 25 + "note.md"):
             with self.subTest(path=name):
                 self.git("read-tree", base)
                 self.git("update-index", "--add", "--cacheinfo", "100644", blob, name)

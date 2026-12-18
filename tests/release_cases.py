@@ -78,9 +78,8 @@ class ReleaseCases(unittest.TestCase):
     def test_hosted_version_requires_one_full_foundation_attempt(self):
         run = dict(id=42, run_attempt=2, event="push", head_branch="main", head_sha=SOURCE,
                    status="completed", conclusion="success")
-        names = ["Quality", "CrateLens", "Native tests (aarch64-apple-darwin)",
-                 "Native tests (x86_64-unknown-linux-gnu)", "Native tests (aarch64-unknown-linux-gnu)",
-                 "Native tests (x86_64-pc-windows-msvc)"]
+        names = ["Quality", "CrateLens"] + [f"Native tests ({target})" for target in candidate.TARGETS]
+        self.assertCountEqual(versions.FOUNDATION_JOBS, names)
         jobs = [dict(name=name, run_id=42, run_attempt=2, head_sha=SOURCE, conclusion="success")
                 for name in names]
         advisory = dict(jobs[0], name="Commitment evidence (advisory)")
@@ -105,7 +104,6 @@ class ReleaseCases(unittest.TestCase):
                 ("other commit", [dict(run, head_sha=OLDER)], jobs),
                 ("invalid attempt", [dict(run, run_attempt=None)], jobs),
                 ("docs only", [run], docs),
-                ("missing platform", [run], jobs[:-1] + [advisory]),
                 ("duplicate", [run], jobs + [jobs[0]]),
                 ("cancelled", [run], [dict(jobs[0], conclusion="cancelled"), *jobs[1:]]),
                 ("other run", [run], [dict(jobs[0], run_id=41), *jobs[1:]]),
@@ -114,6 +112,9 @@ class ReleaseCases(unittest.TestCase):
             ]:
                 with self.subTest(reason=reason), self.assertRaisesRegex(SystemExit, "^1$"):
                     select(runs, results)
+            for missing in jobs:
+                with self.subTest(missing=missing["name"]), self.assertRaisesRegex(SystemExit, "^1$"):
+                    select([run], [job for job in jobs if job != missing] + [advisory])
             with self.assertRaisesRegex(SystemExit, "^1$"):
                 select([run], jobs, total=7)
             with patch.object(sys, "argv", ["release_version.py", SOURCE, "patch"]):

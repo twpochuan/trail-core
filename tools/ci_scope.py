@@ -45,8 +45,10 @@ def docs_only():
         # The published examples in the M1 contract are CLI test inputs.
         if path.lower() == b"docs/m1-contract.md" or not (path.startswith(b"docs/") and path.endswith(b".md")):
             return False
-        if status == b"A" and not all(ordinary_name(name) for name in path.split(b"/")):
-            return False
+        if status == b"A":
+            # Leave room for the Windows checkout root. Native hosts decide if a longer path works.
+            if len(path) > 200 or not all(ordinary_name(name) for name in path.split(b"/")):
+                return False
 
     # A case-insensitive checkout can lose a file or conflate a directory with a file.
     paths = git("ls-tree", "-rtz", "--name-only", head, "--", "docs").lower().split(b"\0")
