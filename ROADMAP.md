@@ -2,7 +2,9 @@
 
 trail-core preserves immutable revisions, exchanges them across stores and lets a named authority publish a decision through a ref. The first client, `trail brief`, follows a decision back to a Git file and the review of that exact decision.
 
-**Next up is [M3 design and acceptance](docs/m3-history-reads.md).** An agent needs to finish reading the same history after another writer adds evidence. A second reader needs to discover what changed without starting over. The [M2.5 hardening cases](docs/m2-5-hardening-plan.md) give us a full replay to compare against. The current CLI still uses complete event packets.
+**[Fixed reads and incremental recovery](docs/event-pages.md) are available.** An agent can finish reading the same history after another writer adds evidence. A second reader can discover what changed without starting over. The [reference cases](tests/history_reads.py) establish the answers using complete event packets.
+
+Use the [M1–M3 inventory](docs/commitment-coverage.md) to find the native checks behind each promise. The [Keelume rollout](docs/keelume.md) adds advisory comparisons to development and review. Prioritize historical data and compatibility before considering required checks. Keep enforcement decisions separate from new application features.
 
 ## M1 - The minimum contract
 
@@ -41,17 +43,18 @@ Alex records a decision about a file. Blair reviews that revision. From Alex's c
 
 ## M3 - Read a stable history and catch up
 
-**Planning.** A reader following an investigation and a reader checking a decision both need the exact evidence they saw earlier. They can disagree about whether a correction warrants action. Test the shared read behavior first and keep that judgment in the application.
+**M3-A through M3-E are complete for selected local event cuts.** The [reconstruction cases](docs/m3-history-reads.md#what-can-a-new-reader-recover) and [upgrade rehearsal](docs/conformance.md#rehearse-an-upgrade) exercise that scope. The [measurements](docs/catch-up-cost.md) describe local workloads. A reader can recover an earlier edition by its exact coordinate. Applications determine what each agent may see, what it received and how it responds to a correction.
 
 | Priority | Work | Acceptance |
 |---|---|---|
-| P0 | Decide which local history to retain | Define the starting point, atomic boundaries and gaps. Decide whether readers need [uncaptured states](docs/admission-order.md) before collecting irreplaceable records. |
-| P0 | Read a fixed view within a budget | Pages and detail reads agree with one retained snapshot, including forks and unresolved citations. Readers can distinguish an empty result, an unfinished read and an item too large to return. |
-| P0 | Discover changes and resume | A reader that disconnects, retries and catches up reaches the same state as a fresh replay. A divergent restore or a gap forces a new baseline. |
-| P0 | Preserve compatibility | Replay the [published formats](docs/conformance.md#read-and-write-matrix) at their original coordinates. Define how older readers, stores and saved positions behave across upgrades. |
-| P1 | Evaluate batch reads and read-only receipt lookup separately | Measure the cost of reading known revisions together. Show how an authorized caller could check a lost reply without attempting a write. |
+| P0 | M3-A. Define history coverage | Decide which [intermediate states](docs/admission-order.md#same-revisions-different-commits) must be recoverable before collecting irreplaceable records. Document the baseline, atomic boundaries, time semantics and gaps. |
+| P0 | M3-B. Bound reads at a fixed cut | Pages and details agree with one retained snapshot, including forks and unresolved citations. Distinguish an empty result, an unfinished read and an item too large to return. |
+| P0 | M3-C. Discover changes and resume | Compare catch-up with full replay. Where ordered history is promised, verify each retained commit as well. After a gap or divergent restore, rebuild from a fresh baseline and identify any lost coverage. |
+| P0 | M3-D. Measure shared and individual histories | Start [synthetic workloads](docs/workload.md#many-agents-sharing-evidence) early. Measure exact reads, incoming citations, updates and recovery before choosing batch APIs, indexes or storage changes. |
+| P0 | M3-E. Check compatibility and reconstruction | Replay [published formats](docs/conformance.md#read-and-write-matrix) at original coordinates. Resume saved reads across compatible builds. Recreate a view from permitted inputs and report missing evidence. Stop obsolete WP-01 writers before migration. |
+| P1 | Evaluate two independent additions | [Keep single-pin reads for now](docs/catch-up-cost.md#should-exact-reads-be-batched). An authorized caller can [inspect a lost CAS reply](docs/recovery.md#inspect-a-lost-cas-reply) without attempting a write. |
 
-Start with the [two-reader exercise](docs/m3-history-reads.md#two-readers-one-correction). Measure full replay, change discovery and recovery before choosing storage, indexes or a cursor format. The smallest useful contract must work without a second product installation or a migration of its data.
+Use the [two-reader exercise](docs/m3-history-reads.md#two-readers-one-correction) and [incremental checks](tests/event_changes.py) as controls for measurement and compatibility. Cursors remain opaque to callers.
 
 ## When to expand
 
@@ -60,6 +63,8 @@ These are independent triggers. A small team can need arbitration before increme
 | Trigger | Next decision |
 |---|---|
 | X1–X7 - A workflow needs behavior beyond the current contract | Select the relevant [cross-application cases](docs/cross-application.md#when-to-use-each-case). A second application provides evidence for shared semantics. Reserve a full interoperability claim for all seven cases on the named protocol and deployment. |
+| X8–X12 - Readers differ in observations, timing, workload or recovery needs | Use the [candidate cases](docs/cross-application.md#candidate-cases-for-m3) to expose a concrete gap. They leave the seven interoperability criteria unchanged. |
+| X13–X15 - A reader asks why a decision changed or how a different input would affect it | Test [execution records, competing explanations and controlled comparisons](docs/cross-application.md#x13-causal-provenance) with existing revisions and links. Applications run the experiments and assess causal claims. |
 | A workflow needs more than the M3 read contract | Use [concrete examples](docs/cross-application.md#what-stays-with-the-application) to test source identity, affected records, disclosure and write preconditions. Show where the existing primitives fall short before extending the wire format. |
 | M4 - Independent machines must arbitrate the same claim or external effect | Identify the authority and test competing writers. Introduce leases only when timed takeover is necessary and the destination can reject an expired holder. Select the backend and measure useful completions under the observed failures. |
 

@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -62,11 +63,27 @@ def check_reader():
         assert canonical(body) == expected and revision(body) == labels[name] == digest
         records[name] = body
 
-    invalid = json.loads((FIXTURES / "invalid/expected.json").read_bytes())
+    def unique_names(pairs):
+        entries = {}
+        for name, code in pairs:
+            if name in entries:
+                raise ValueError(f"Duplicate fixture name: {name}")
+            entries[name] = code
+        return entries
+
+    folder = FIXTURES / "invalid"
+    invalid = json.loads((folder / "expected.json").read_bytes(), object_pairs_hook=unique_names)
+    assert isinstance(invalid, dict) and invalid, "Expected a nonempty object"
+    files = {p.name for p in folder.iterdir() if p.is_file()} - {"expected.json", ".DS_Store"}
+    assert files == invalid.keys(), files ^ invalid.keys()
     for name, code in invalid.items():
-        path = FIXTURES / "invalid" / name
+        assert code in ("invalid_event", "unsupported_event_format"), (name, code)
+        path = folder / name
         if code == "unsupported_event_format":
-            assert load_json(path)["format"] != records["S1"]["format"]
+            body = load_json(path)
+            canonical(body)
+            tag = body["format"]
+            assert isinstance(tag, str) and tag != records["S1"]["format"], name
             continue
         # Encoding also rejects surrogate escapes accepted by Python's JSON decoder.
         try:
@@ -78,19 +95,25 @@ def check_reader():
     return records, labels, invalid
 
 
-def check(binary, directory, records, labels, invalid):
+def check(binary, directory, records, labels, expected):
     client = Client(binary, directory)
     client.run("init")
+    identity = []
     for name, body in records.items():
         path = FIXTURES / "valid" / (name + ".json")
         digest = labels[name]
-        assert json.loads(client.run("event", "ingest", path)) == {**body["object"], "revision_id": digest}
-        assert client.ingest(body) == digest
+        ingested = json.loads(client.run("event", "ingest", path))
+        assert ingested == {**body["object"], "revision_id": digest}
+        replayed = client.ingest(body)
+        assert replayed == digest
         assert client.read(body, digest) == path.with_suffix(".jcs").read_bytes() + b"\n"
+        identity.append(name)
 
     before = client.run("event", "export")
-    for name, code in invalid.items():
-        client.run("event", "ingest", FIXTURES / "invalid" / name, error=code)
+    rejected = {}
+    for name, code in expected.items():
+        path = FIXTURES / "invalid" / name
+        rejected[path.name] = client.run("event", "ingest", path, error=code)
     assert client.run("event", "export") == before
 
     source = records["S1"]
@@ -100,36 +123,55 @@ def check(binary, directory, records, labels, invalid):
                  {"target": {"scheme": "example", "key": "k"}, "at": {"snapshot": "v"}}]}}
     left = {**child, "text": "\u00e9"}
     right = {**child, "text": "e\u0301"}
-    assert client.ingest(left) != client.ingest(right)
+    left_rev, right_rev = client.ingest(left), client.ingest(right)
+    assert left_rev != right_rev
     assert client.read(right, revision(right)) == canonical(right) + b"\n"
     assert client.read(source, labels["S1"]) == canonical(source) + b"\n"
+    identity.append("unicode")
 
     # Array order contributes to identity, including inside unfamiliar annotations.
     forward = {**child, "annotations": {"custom/data": [1, 2]}}
     backward = {**child, "annotations": {"custom/data": [2, 1]}}
-    assert client.ingest(forward) != client.ingest(backward)
-    for invalid, code in [
-        ({**source, "object": {**source["object"], "object_ulid": "not-a-ulid"}}, "invalid_event"),
-        ({**source, "kind": "invalid"}, "invalid_event"),
-        ({**source, "annotations": {"no_namespace": 1}}, "invalid_event"),
-        ({**records["D1"], "edges": records["D1"]["edges"] * 2}, "invalid_event"),
-        ({**child, "parents": sorted([labels["D1"], labels["S1"]], reverse=True)}, "invalid_event"),
-        ({**child, "annotations": {"core/anchors": [{"target": {"scheme": "git-path"}, "at": {}}]}},
-         "invalid_event"),
+    forward_rev, backward_rev = client.ingest(forward), client.ingest(backward)
+    assert forward_rev != backward_rev
+    identity.append("array_order")
+    for name, invalid in [
+        ("bad_ulid", {**source, "object": {**source["object"], "object_ulid": "not-a-ulid"}}),
+        ("bad_kind", {**source, "kind": "invalid"}),
+        ("bad_annotation", {**source, "annotations": {"no_namespace": 1}}),
+        ("duplicate_edge", {**records["D1"], "edges": records["D1"]["edges"] * 2}),
+        ("unsorted_parents", {**child, "parents": sorted([labels["D1"], labels["S1"]], reverse=True)}),
+        ("bad_anchor", {**child, "annotations": {"core/anchors": [
+            {"target": {"scheme": "git-path"}, "at": {}}]}}),
     ]:
-        client.run("event", "ingest", "-", data=canonical(invalid), error=code)
+        client.run("event", "ingest", "-", data=canonical(invalid), error="invalid_event")
         client.read(invalid, revision(invalid), error="revision_not_found")
+        identity.append(name)
 
     case = json.loads((FIXTURES / "cas/claim.json").read_bytes())
     assert case["target"] == {**records["D1"]["object"], "revision_id": labels["D1"]}
-    print("Draft 2 fixtures, recorded hashes, exact CLI readback and input errors passed.")
+    return rejected.keys(), identity
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, help="Also exercise a compatible CLI")
     args = parser.parse_args()
-    vectors = check_reader()
+    if not __debug__:
+        raise SystemExit("Python assertions are required")
+    records, labels, expected = check_reader()
     if args.bin:
         with tempfile.TemporaryDirectory(prefix="trail-wire-") as store:
-            check(args.bin.resolve(strict=True), store, *vectors)
+            completed, identity = check(args.bin.resolve(strict=True), store, records, labels, expected)
+        assert completed == expected.keys(), expected.keys() ^ completed
+        assert identity == [
+            "S1", "D1", "R1", "R2", "unicode", "array_order",
+            "bad_ulid", "bad_kind", "bad_annotation", "duplicate_edge", "unsorted_parents", "bad_anchor",
+        ], identity
+        print("Draft 2 fixtures, recorded hashes, exact CLI readback and input errors passed.")
+        if directory := os.environ.get("TRAIL_JUNIT_DIR"):
+            # Isolated Python omits the script directory from the import path.
+            sys.path.insert(0, str(ROOT / "tests"))
+            from native_junit import write_junit
+            write_junit(directory, "wire", "invalid", completed)
+            write_junit(directory, "identity", "tests.wire_fixtures", identity)

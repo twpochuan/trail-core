@@ -16,10 +16,13 @@ Commands:
   event ingest FILE|-               Ingest one complete Draft 2 event body
   event import FILE|-               Atomically import an event packet
   event export                      Export the complete event history as a packet
+  event cut                         Retain the current event set for paging
+  event page FILE|-                 Read a bounded page at a retained cut
   event get ORIGIN ULID [--rev ID]   List current heads or read an exact revision
   event incoming ORIGIN ULID --rev ID  Find relationships targeting a revision
   alias lookup FILE|-               Resolve an exact string annotation
   ref get KEY                       Read the local ref generation and target
+  ref receipt FILE|-                Look up an accepted request without retrying it
   ref cas FILE|-                    Apply or replay a conditional ref update
   repo init UUID                    Write a Git repository identity declaration
   brief source|decide|review FILE|- Publish a source, decision or attributed review
@@ -65,10 +68,13 @@ pub(crate) enum Command {
     Rebuild,
     Import(OsString),
     Export,
+    Cut,
+    Page(OsString),
     Heads(String, String),
     Incoming(String, String, String),
     Alias(OsString),
     RefGet(String),
+    RefReceipt(OsString),
     RefCas(OsString),
     Ingest(OsString),
     Get {
@@ -163,6 +169,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options,
         }
         [group, op, file] if group == "event" && op == "import" => Command::Import(file.clone()),
         [group, op] if group == "event" && op == "export" => Command::Export,
+        [g, op] if g == "event" && op == "cut" => Command::Cut,
+        [g, op, file] if g == "event" && op == "page" => Command::Page(file.clone()),
         [group, op, origin, object] if group == "event" && op == "get" => {
             Command::Heads(text(origin)?, text(object)?)
         }
@@ -173,6 +181,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options,
         }
         [group, op, file] if group == "alias" && op == "lookup" => Command::Alias(file.clone()),
         [group, op, key] if group == "ref" && op == "get" => Command::RefGet(text(key)?),
+        [group, op, file] if group == "ref" && op == "receipt" => Command::RefReceipt(file.clone()),
         [group, op, file] if group == "ref" && op == "cas" => Command::RefCas(file.clone()),
         [group, op, file] if group == "event" && op == "ingest" => Command::Ingest(file.clone()),
         [group, op, origin, object, flag, revision]

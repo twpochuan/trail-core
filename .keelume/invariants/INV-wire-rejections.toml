@@ -1,0 +1,19 @@
+statement = "Reject malformed and unsupported event inputs with their expected error codes and leave the exported history unchanged."
+
+[verify.linux_x64]
+check = "wire_linux_x64"
+cases = [
+    ["invalid", "unsupported-format.json"],
+    ["invalid", "negative-zero.wire"],
+    ["invalid", "leading-zero.wire"],
+    ["invalid", "plus-one.wire"],
+    ["invalid", "decimal.wire"],
+    ["invalid", "exponent.wire"],
+    ["invalid", "too-large.wire"],
+    ["invalid", "too-small.wire"],
+    ["invalid", "lone-surrogate.wire"],
+    ["invalid", "duplicate-decoded-key.wire"],
+    ["invalid", "space-in-key.wire"],
+    ["invalid", "non-ascii-key.wire"],
+    ["invalid", "invalid-utf8.bin"],
+]

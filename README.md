@@ -5,7 +5,7 @@
 **Infrastructure for records that agents can build on.**
 
 [![Event format Draft 2](https://img.shields.io/badge/event%20format-Draft%202-5366A3)](docs/m1-contract.md)
-[![Rust toolchain 1.97.1](https://img.shields.io/badge/rust-1.97.1-E43717?logo=rust&logoColor=white)](rust-toolchain.toml)
+[![Rust toolchain 1.100.1](https://img.shields.io/badge/rust-1.100.1-E43717?logo=rust&logoColor=white)](rust-toolchain.toml)
 [![License Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 [Why trail-core](#why-trail-core-exists) · [How it works](#how-it-works) · [Recorded handoff](#a-handoff-you-can-replay) · [Quick start](#quick-start) · [Roadmap](ROADMAP.md)
@@ -34,7 +34,7 @@ Each record has a stable identity and a history of immutable revisions. **Correc
 
 Applications can use the Rust libraries or the `trail` CLI and its JSON protocol. They can exchange [event packets](docs/git-handoff.md#wire-decision) and reconstruct the same links in a separate SQLite store.
 
-We use [concrete workflows](docs/cross-application.md#when-to-use-each-case) to decide which capabilities belong in the core. The [next design question](docs/m3-history-reads.md) is how an agent can finish reading a large history while another agent corrects the evidence, then catch up on what changed.
+We use [concrete workflows](docs/cross-application.md#when-to-use-each-case) to decide which capabilities belong in the core. An agent can [finish reading a fixed history](docs/event-pages.md) while another corrects the evidence, then catch up on what changed. [Local measurements](docs/catch-up-cost.md) show when a full replay can still be faster.
 
 We don't yet know the full range of things that can be built on it. That's part of what we're trying to find out.
 
@@ -87,23 +87,29 @@ target/debug/trail --store "$demo/second" ref cas fixtures/event-2-draft/cas/cla
 target/debug/trail --store "$demo/second" ref get refs/work/restore
 ```
 
-Read current heads using `event get ORIGIN ULID`. Add `--rev ID` for an immutable read. Use `event incoming ORIGIN ULID --rev ID` for incoming edges and `alias lookup FILE` for an exact string-annotation match on any head. Ref CAS and alias lookup accept the JSON requests in the [wire contract](docs/m1-contract.md). A stored request receipt can be replayed after clearing or reclaiming the ref.
+Read current heads using `event get ORIGIN ULID`. Add `--rev ID` for an immutable read. Use `event incoming ORIGIN ULID --rev ID` for incoming edges and `alias lookup FILE` for an exact string-annotation match on any head. Ref CAS and alias lookup accept the JSON requests in the [wire contract](docs/m1-contract.md). After a lost reply, use [`ref receipt FILE`](docs/recovery.md#inspect-a-lost-cas-reply) to inspect the accepted request and its original reply without attempting another write. A cleared or reclaimed ref can have a different value today.
 
 **Before sharing a packet**, check that the recipient may see the entire event history, including earlier drafts. Import can change the current heads of an existing object. The receiving application decides which revisions to adopt and how to authenticate the recorded authors.
 
-`event export` reads the stored history without recomputing every revision ID. To verify the local history first, run `store check`. If writers may advance between commands, export from an isolated [verified snapshot](docs/recovery.md) to share exactly what was checked. Import validates the packet again at the receiver.
+An agent can keep reading an earlier view after another writer corrects a source. Use [`event cut` and `event page`](docs/event-pages.md) to retain the event set and limit each response by item count and encoded bytes. The same cut supports exact lookups, historical heads and incoming links. To [catch up](docs/event-pages.md#catch-up-after-a-completed-read), request additions since the last completed cut and import the whole interval before advancing.
 
 ### Keep local history safe
 
+**Before opening an unversioned WP-01 store, [stop old writers and preserve the original](docs/recovery.md#upgrade-an-unversioned-store).** `init`, `store check` and ordinary reads migrate it in place. Use `store restore` to upgrade only a copy. `ref receipt` requires the current schema and refuses WP-01.
+
+`event export` reads the stored history without recomputing every revision ID. To verify the local history first, run `store check`. If writers may advance between commands, export from an isolated [verified snapshot](docs/recovery.md) to share exactly what was checked. Import validates the packet again at the receiver.
+
 `trail init` creates `.trail/store/.gitignore` with a single `*` rule for the default store under the current directory. This includes `--store .trail/store`, `--store ./.trail/store` and the corresponding absolute path. Existing ignore files are preserved. If you have your own rules or use a custom directory, verify that they cover the database and its journal files. Commit only `.trail/repo-id` to share the repository identity.
 
-**Upgrading an existing store?** Run `trail init` once from the same directory to add a missing ignore file. Ordinary reads and writes do not install it. Check `git status --short -- .trail/store` and `git ls-files -- .trail/store` before committing. An ignore rule cannot untrack a database or remove it from Git history.
+For a default store already on the current schema, run `trail init` once from the same directory to add a missing ignore file. Ordinary reads and writes do not install it. Check `git status --short -- .trail/store` and `git ls-files -- .trail/store` before committing. An ignore rule cannot untrack a database or remove it from Git history.
 
 **Git cleanup can delete local history.** Preview ignored files with `git clean -ndX`. A cleanup that removes ignored files can delete the entire store, including local refs and receipts. For long-lived data, use `--store` with a directory outside the checkout and keep a complete backup. An event export alone omits local authority state.
 
-New local stores use SQLite WAL. Use `init --journal delete` to select rollback journaling. In WAL mode an open snapshot can postpone checkpoint progress and allow the WAL file to grow. The store API can back up a consistent snapshot to a fresh destination and rebuild its derived indexes from immutable history. A backup includes the local authority, ref generations and receipts.
+New local stores use SQLite WAL. Use `init --journal delete` to select rollback journaling. In WAL mode an open snapshot can postpone checkpoint progress and allow the WAL file to grow. The store API can back up a consistent snapshot to a fresh destination and rebuild its derived indexes from immutable history. A backup includes the local authority, ref generations, receipts and retained event cuts.
 
-Both `init` and ordinary reads check the database version and authority before changing the journal. Unversioned stores from the first implementation migrate on open. For `unsupported_store_schema`, use a compatible version of trail. If a current store is missing its authority, events, refs or receipts, restore a complete backup. Rebuilding the indexes cannot recover those records.
+Both `init` and ordinary reads check the database version and authority before changing the journal. For `unsupported_store_schema`, use a compatible version of trail.
+
+If a current store is missing its authority, events, refs or receipts, restore a complete backup. Rebuilding the indexes cannot recover those records.
 
 Use `trail store check` to compare the current store with a replay of its events and accepted requests. Use `trail store backup DIR` to take a verified snapshot. To rehearse recovery, run `trail --store DIR store restore FRESH_DIR` and keep the copy isolated. Both copies share an authority ID. Reconcile later writes before resuming publication. See the [recovery procedure](docs/recovery.md) for error codes and when to run `trail store rebuild`.
 
@@ -135,6 +141,8 @@ A report reads each matching path once at the selected commit and compares the r
 
 For Rust clients, use `trail_model::parse_json`, `Coordinate::try_from` and `GitAnchor::try_from` directly for request validation. `Store::ingest_value` accepts locally constructed events. Use `Store::ingest` or `Store::import_packet` for external bytes so the decoder can check duplicate keys and the original number tokens.
 
+Two agents can cite the same old departure notice for different reasons. One never received the correction. The other received it and questioned it. The [reconstruction example](docs/m3-history-reads.md#what-can-a-new-reader-recover) shows which records let a new reader tell them apart.
+
 The [Git exchange walkthrough](docs/git-exchange.md) explores two independent proposals. Git merges their files cleanly. Trail still shows two heads, while the local ref keeps the original decision and its review remains discoverable.
 
 ## Native candidates
@@ -143,23 +151,34 @@ The manual workflow packages four native targets from one verified commit on `ma
 
 ## Contributor checks
 
-Install the CrateLens v0.1.2 archive for your host. Keep `cratelens` and `cratelens-driver` together in a directory on your command path. In the repository root, install the matching Rust components with `rustup component add rustc-dev llvm-tools-preview` and run `cratelens doctor` to check your setup. CI uses the same configuration and strict waiver checks. [CrateLens v0.1.2 installation and release assets](https://github.com/twpochuan/cratelens/releases/tag/v0.1.2)
+Builds, tests and architecture checks use [Rust 1.100.1](rust-toolchain.toml). Run the commands below from the repository root so rustup selects the project toolchain. CrateLens needs a Git checkout to count lines in tracked files.
+
+For architecture checks, install [CrateLens v0.2.0](https://github.com/twpochuan/cratelens/releases/tag/v0.2.0) for your host. Verify the archive against `SHA256SUMS` and put both `cratelens` and `cratelens-driver` from that archive together on `PATH`. Add the two extra components for the compiler driver.
 
 ```sh
-cratelens check --config cratelens.toml --strict-waivers
+rustup component add rustc-dev llvm-tools-preview
+cratelens doctor
+```
+
+The first check runs CrateLens with the same dev and release profiles and strict waiver checks as CI.
+
+```sh
+python3 -B tools/check.py
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-[Foundation](.github/workflows/foundation.yml) checks the full change on each PR and push to `main`. For changes limited to `README.md`, `ROADMAP.md`, `AGENTS.md` and Markdown under `docs/`, Quality checks whitespace and runs `python3 -B tests/wire_fixtures.py` without building Rust. The other five jobs are skipped. Changes to [the M1 contract](docs/m1-contract.md) always run the full suite because its examples are CLI test inputs.
+[Foundation](.github/workflows/foundation.yml) compares the entire PR merge or push to `main` with its event base. For changes limited to ordinary, non-executable `README.md`, `ROADMAP.md`, `AGENTS.md` and `.md` files under `docs/`, only Quality runs. It checks whitespace, runs `python3 -B tests/wire_fixtures.py` and compares Keelume policy. These runs produce no native evidence and cannot qualify a [release candidate](docs/native-candidate.md).
 
-On a full run, Quality checks formatting, linting, metadata and offline release behavior. CrateLens and four native jobs then run in parallel. Each platform builds the CLI and exercises [compatibility and exchange](docs/conformance.md), ref races, recovery, Git comparisons and the recorded handoff. The handoff replay requires full Git history and a Git executable that supports `--no-lazy-fetch`.
+Changes to [the M1 contract](docs/m1-contract.md) always run the full suite because the CLI tests use its examples. Mixed changes and uncertain comparisons also get full checks. Quality checks formatting, linting, metadata, CI routing and release behavior. CrateLens and four native jobs then run in parallel. Each platform builds the CLI and exercises [compatibility and exchange](docs/conformance.md), ref races, recovery, Git comparisons and the recorded handoff. The handoff replay requires full Git history and a Git executable that supports `--no-lazy-fetch`.
 
-Run `python3 -B tests/release_cases.py` with Python 3.11 or later to check version selection and publication offline. For the optional offline Lean model, run `python3 tools/check.py --lean` after installing the pinned Lean toolchain, or select an executable with `--lean PATH`.
+Run `python3 -B tests/ci_scope.py` and `python3 -B tests/release_cases.py` with Python 3.11 or later to check routing, source and version selection, and publication offline. For the optional offline Lean model, run `python3 tools/check.py --lean` after installing the pinned Lean toolchain, or select an executable with `--lean PATH`.
+
+For a change to shipped behavior, review the [commitment inventory](docs/commitment-coverage.md). Foundation uses [Keelume 4.1.0](docs/keelume.md) to compare selected Linux x64 results with the accepted policy. This advisory check requires no local installation.
 
 ## Project documents
 
 [Local workload measurements](docs/workload.md) | [Failure recovery](docs/recovery.md#failure-boundaries) | [Offline proof scope](docs/lean.md)
 
-[Engineering roadmap](ROADMAP.md) | [M1 protocol contract (Draft 2)](docs/m1-contract.md) | [M2 implementation plan](docs/m2-implementation-plan.md) | [M2.5 hardening plan](docs/m2-5-hardening-plan.md) | [M3 history read plan](docs/m3-history-reads.md) | [Cross-application design](docs/cross-application.md) | [Lean model](proofs/TreeAdmission.lean) | [Architecture rules](cratelens.toml)
+[Engineering roadmap](ROADMAP.md) | [M1 protocol contract (Draft 2)](docs/m1-contract.md) | [M2 implementation plan](docs/m2-implementation-plan.md) | [M2.5 hardening plan](docs/m2-5-hardening-plan.md) | [M3 history reads](docs/m3-history-reads.md) | [Cross-application design](docs/cross-application.md) | [Lean model](proofs/TreeAdmission.lean) | [Architecture rules](cratelens.toml)

@@ -129,7 +129,15 @@ pub(super) fn is_revision_id(s: &str) -> bool {
         .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(lower_hex))
 }
 
-fn namespaced(s: &str) -> bool {
+/// Whether the value contains exactly one valid permanent object key.
+pub fn valid_object_key(value: &Value) -> bool {
+    value
+        .as_object()
+        .is_some_and(|obj| obj.len() == 2 && object_key(obj).is_ok())
+}
+
+/// Whether a name has the syntax required for event kinds and annotations.
+pub fn namespaced(s: &str) -> bool {
     fn component(part: &str) -> bool {
         let mut bytes = part.bytes();
         bytes.next().is_some_and(|b| b.is_ascii_lowercase())

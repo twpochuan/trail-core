@@ -2,7 +2,9 @@
 
 ## Hosted candidates and releases
 
-Open **Actions > Native candidates and releases > Run workflow**. Select `main` and enter the full SHA of a commit on `main` whose Foundation push run passed Quality, CrateLens and all four native jobs. [Documentation-only runs](../README.md#contributor-checks) with skipped jobs do not qualify. If the latest commit only updates documentation, select the most recent fully tested commit containing the intended changes.
+Open **Actions > Native candidates and releases > Run workflow**. Select `main` and enter the full SHA of a commit on `main`. The latest Foundation push run for that SHA must have succeeded with Quality, CrateLens and all four native jobs each passing once in the same attempt. Keelume remains advisory.
+
+[Documentation-only runs](../README.md#contributor-checks) with skipped jobs do not qualify. Select the most recent fully tested commit containing the intended changes. If a partial retry left an incomplete set of jobs for a full run, use **Re-run all jobs** on that Foundation run.
 
 The first supported four-platform commit is `ac696fc5fa935540c5b501ea285f0b9ea913f8c1`. Earlier packagers use a different command interface. Leave `publish` off for a candidate. Each native runner builds the locked source and packages the executable with [LICENSE](../LICENSE). Rust compilation remaps build paths. The receiving check extracts the archive to a fresh directory, moves it, then exercises the delivered binary against a fresh store.
 
@@ -21,10 +23,16 @@ Download the combined `trail-candidate-<version>-<commit>` artifact. Each `manif
 
 ## Reproduce a native candidate
 
-From a clean checkout of the full source commit, run the packager on the matching native host. Select a fresh output directory outside the checkout. The script builds, archives and exercises the binary. The smoke test imports an event packet, reads a pinned revision and publishes a ref using compare-and-swap.
+From a clean checkout of the full source commit, run the packager on the matching native host. Use rustup and Python 3.11 or later (older Python versions need `tomli`). Check Git with `git --no-lazy-fetch --version`. If the default Git lacks this option, pass `--git /path/to/git` to select a compatible executable.
+
+The packager selects Cargo and rustc from the source snapshot's `rust-toolchain.toml`, overriding inherited compiler settings and disabling compiler wrappers. It checks the Rust version before building and records the same compiler in the manifest.
+
+Select a fresh output directory outside the checkout. The receiver checks the manifest's Rust version against the archived source before running the relocated binary. The smoke test imports an event packet, reads a pinned revision and publishes a ref using compare-and-swap.
 
 ```sh
 python3 tools/package_candidate.py --source . --commit <full-commit-sha> --out <output-directory>
 ```
 
-Add `--offline` when the locked Cargo dependencies are cached. The earlier macOS-only M2 acceptance and archive hashes remain available in the [historical candidate record](https://github.com/twpochuan/trail-core/blob/bee4fb6a9a02c9dc596aa949d46f48fd63fb1e90/docs/native-candidate.md). [Recorded Git handoff](git-handoff.md)
+`--offline` applies only to Cargo. For a fully offline build, first install the exact toolchain named in `rust-toolchain.toml` with rustup and cache the locked dependencies with `cargo fetch --locked`.
+
+The earlier macOS-only M2 acceptance and archive hashes remain available in the [historical candidate record](https://github.com/twpochuan/trail-core/blob/bee4fb6a9a02c9dc596aa949d46f48fd63fb1e90/docs/native-candidate.md). [Recorded Git handoff](git-handoff.md)

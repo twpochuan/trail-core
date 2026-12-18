@@ -1,0 +1,12 @@
+statement = "Reject malformed event keys, kinds, annotations, edges, parent ordering and Git anchors without storing the invalid revision."
+
+[verify.linux_x64]
+check = "suite_linux_x64"
+cases = [
+    ["tests.wire_fixtures", "bad_ulid"],
+    ["tests.wire_fixtures", "bad_kind"],
+    ["tests.wire_fixtures", "bad_annotation"],
+    ["tests.wire_fixtures", "duplicate_edge"],
+    ["tests.wire_fixtures", "unsorted_parents"],
+    ["tests.wire_fixtures", "bad_anchor"],
+]

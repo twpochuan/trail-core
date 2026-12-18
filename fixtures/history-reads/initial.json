@@ -1,0 +1,80 @@
+{
+  "format": "trail-core/packet/1",
+  "events": [
+    {
+      "revision_id": "sha256:42e6c94dd6a9b4f8330c13939f38a014e7b04b0132753e16ab0d72b02965cfeb",
+      "body": {
+        "format": "trail-core/event/2-draft",
+        "object": {
+          "origin_store_id": "bb8a70cd-7e16-48a3-bb8a-bc9fb0f9d214",
+          "object_ulid": "00000000000000000000000000"
+        },
+        "origin": {
+          "type": "agent",
+          "actor_id": "recorder"
+        },
+        "kind": "example/result",
+        "text": "8 of 10 trials succeeded.",
+        "annotations": {},
+        "parents": [],
+        "edges": []
+      }
+    },
+    {
+      "revision_id": "sha256:b7b6a29475cb206237e60b830972f190cfd6af3b7f04a291f59b3426fa4c895f",
+      "body": {
+        "format": "trail-core/event/2-draft",
+        "object": {
+          "origin_store_id": "bb8a70cd-7e16-48a3-bb8a-bc9fb0f9d214",
+          "object_ulid": "00000000000000000000000002"
+        },
+        "origin": {
+          "type": "agent",
+          "actor_id": "reader-2"
+        },
+        "kind": "example/question",
+        "text": "Is it reliable? A larger sample would help.",
+        "annotations": {},
+        "parents": [],
+        "edges": [
+          {
+            "verb": "cites",
+            "to": {
+              "origin_store_id": "bb8a70cd-7e16-48a3-bb8a-bc9fb0f9d214",
+              "object_ulid": "00000000000000000000000000",
+              "revision_id": "sha256:42e6c94dd6a9b4f8330c13939f38a014e7b04b0132753e16ab0d72b02965cfeb"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "revision_id": "sha256:d78252cf0806d57be9b490476a8e81020d59ee3bfe8907ce50282c4e42605d4c",
+      "body": {
+        "format": "trail-core/event/2-draft",
+        "object": {
+          "origin_store_id": "bb8a70cd-7e16-48a3-bb8a-bc9fb0f9d214",
+          "object_ulid": "00000000000000000000000001"
+        },
+        "origin": {
+          "type": "agent",
+          "actor_id": "reader-1"
+        },
+        "kind": "example/question",
+        "text": "Did it work? Yes.",
+        "annotations": {},
+        "parents": [],
+        "edges": [
+          {
+            "verb": "cites",
+            "to": {
+              "origin_store_id": "bb8a70cd-7e16-48a3-bb8a-bc9fb0f9d214",
+              "object_ulid": "00000000000000000000000000",
+              "revision_id": "sha256:42e6c94dd6a9b4f8330c13939f38a014e7b04b0132753e16ab0d72b02965cfeb"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

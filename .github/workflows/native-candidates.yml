@@ -36,7 +36,7 @@ jobs:
       actions: read
     outputs:
       source_commit: ${{ steps.source.outputs.source_commit }}
-      version: ${{ steps.version.outputs.version }}
+      version: ${{ steps.source.outputs.version }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -46,39 +46,20 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Require all six Foundation checks on the exact main commit
+      - name: Verify all six Foundation checks on the main commit and resolve the version
         id: source
+        env:
+          BUMP: ${{ inputs.bump }}
         run: |
           test "$GITHUB_REF" = refs/heads/main
-          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || exit 1
           git merge-base --is-ancestor "$SOURCE_COMMIT" "$GITHUB_SHA"
           if ! git merge-base --is-ancestor ac696fc5fa935540c5b501ea285f0b9ea913f8c1 "$SOURCE_COMMIT"; then
             echo "Four-platform packaging requires ac696fc or a later commit on main." >&2
             exit 1
           fi
-          run_id=$(gh api --method GET "repos/$GH_REPO/actions/workflows/foundation.yml/runs" \
-            -f branch=main -f event=push -f head_sha="$SOURCE_COMMIT" -F per_page=1 \
-            --jq '.workflow_runs[0] | select(.conclusion == "success") | .id')
-          # A documentation-only run can succeed with the native jobs skipped.
-          verified=false
-          if [[ -n "$run_id" ]]; then
-            verified=$(gh api "repos/$GH_REPO/actions/runs/$run_id/jobs" --jq '
-              [.jobs[] | select(.conclusion == "success") | .name] as $passed |
-              (["Quality", "CrateLens",
-                "Native tests (aarch64-apple-darwin)", "Native tests (x86_64-unknown-linux-gnu)",
-                "Native tests (aarch64-unknown-linux-gnu)", "Native tests (x86_64-pc-windows-msvc)"
-              ] - $passed) == []')
-          fi
-          if [[ "$verified" != true ]]; then
-            echo "Select a main commit with a full successful Foundation push run." >&2
-            exit 1
-          fi
+          python3 -B tools/release_version.py "$SOURCE_COMMIT" "$BUMP" --require-foundation
           echo "source_commit=$SOURCE_COMMIT" >> "$GITHUB_OUTPUT"
-      - name: Resolve the stable version
-        id: version
-        env:
-          BUMP: ${{ inputs.bump }}
-        run: python3 tools/release_version.py "$SOURCE_COMMIT" "$BUMP"
 
   build:
     name: Build ${{ matrix.target }}

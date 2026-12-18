@@ -170,6 +170,15 @@ pub(crate) fn load(
     wal: Option<bool>,
 ) -> Result<String, StoreError> {
     let fresh = initialize(connection, create, wal)?;
+    let store_id = current_authority(connection)?;
+    if let Some(wal) = wal.filter(|_| !fresh) {
+        journal(connection, wal)?;
+    }
+    Ok(store_id)
+}
+
+// Shared by ordinary opens and inspection without legacy migration.
+pub(crate) fn current_authority(connection: &Connection) -> Result<String, StoreError> {
     let complete: bool = connection
         .query_row(
             "SELECT count(*)=4 FROM sqlite_schema WHERE type='table'
@@ -184,9 +193,5 @@ pub(crate) fn load(
             "Missing durable store tables. Restore a verified backup",
         ));
     }
-    let store_id = authority(connection)?;
-    if let Some(wal) = wal.filter(|_| !fresh) {
-        journal(connection, wal)?;
-    }
-    Ok(store_id)
+    authority(connection)
 }

@@ -1,0 +1,8 @@
+statement = "Packet exchange leaves adoption and receipts with their authority. Private reviews in a separate store leave the public view unchanged. A retained observation can identify an adopted older revision even when a successor was already visible."
+
+[verify.linux_x64]
+check = "suite_linux_x64"
+cases = [
+    ["tests.real_handoff", "authority_isolation"],
+    ["tests.real_handoff", "older_adoption"],
+]

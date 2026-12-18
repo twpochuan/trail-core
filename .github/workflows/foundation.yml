@@ -12,6 +12,9 @@ jobs:
   quality:
     name: Quality
     runs-on: ubuntu-24.04
+    env: &comparison
+      BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      SUBMITTED: ${{ github.event.pull_request.head.sha }}
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
     steps:
@@ -19,21 +22,34 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Check for a documentation-only change
+      - name: Classify the full PR merge or push
         id: scope
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 -B tools/ci_scope.py >> "$GITHUB_OUTPUT"
+      - name: Check documentation and read the wire fixtures
+        if: steps.scope.outputs.docs_only == 'true'
         run: |
-          # Compare the full PR merge or push. Unknown bases fall through to full CI.
-          # The published examples in m1-contract.md are CLI test inputs.
-          if git diff --quiet --no-renames "$BASE" HEAD -- . \
-               ':(exclude)README.md' ':(exclude)ROADMAP.md' ':(exclude)AGENTS.md' \
-               ':(exclude,glob)docs/**/*.md' &&
-             git diff --quiet "$BASE" HEAD -- docs/m1-contract.md; then
-            git diff --check "$BASE" HEAD
-            python3 -B tests/wire_fixtures.py
-            echo 'docs_only=true' >> "$GITHUB_OUTPUT"
-          fi
+          git diff --check "$BASE" HEAD
+          python3 -B tests/wire_fixtures.py
+      - name: Compare policy only (advisory)
+        id: policy
+        if: ${{ !cancelled() && steps.scope.outputs.docs_only == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: &impact |
+          curl -fsSL --max-time 60 --retry 2 -o keelume.tar.gz \
+            https://github.com/twpochuan/keelume/releases/download/v4.1.0/keelume-v4.1.0-x86_64-unknown-linux-gnu.tar.gz
+          echo '2ac671a8cbcbbac052ba591287cbc9f91ecd0f467eee2e70c0879a7c850cb8ae  keelume.tar.gz' | sha256sum --check
+          tar -xzf keelume.tar.gz keelume
+          ./keelume --version
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/keelume" impact --base "$BASE" --head "$GITHUB_SHA"
+      - name: Summarize documentation checks
+        if: ${{ !cancelled() && steps.scope.outputs.docs_only == 'true' }}
+        run: |
+          echo "Documentation only. Keelume policy comparison ${{ steps.policy.outcome }} (advisory)." >> "$GITHUB_STEP_SUMMARY"
+          echo "No native evidence or release qualification." >> "$GITHUB_STEP_SUMMARY"
       - name: Check formatting and lints
         if: steps.scope.outputs.docs_only != 'true'
         run: |
@@ -41,16 +57,25 @@ jobs:
           cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Round-trip metadata with unified JSON features
         if: steps.scope.outputs.docs_only != 'true'
-        run: cargo test -p trail-store --locked --features serde_json/arbitrary_precision local_and_wire_events_round_trip_unknown_metadata
-      - name: Check release selection and publication offline
+        shell: bash
+        run: |
+          # A stale libtest filter can succeed with zero tests.
+          case_name=tests::local_and_wire_events_round_trip_unknown_metadata
+          cargo test -p trail-store --lib --locked --features serde_json/arbitrary_precision \
+            "$case_name" -- --exact --format pretty --color never | tee "$RUNNER_TEMP/metadata.log"
+          grep -Fx "test $case_name ... ok" "$RUNNER_TEMP/metadata.log"
+      - name: Check CI routing, release selection and publication offline
         if: steps.scope.outputs.docs_only != 'true'
-        run: python3 -B tests/release_cases.py
+        run: |
+          python3 -B tests/ci_scope.py
+          python3 -B tests/release_cases.py
 
   # A skipped matrix never expands into the four names required by branch protection.
+  # Keep full diagnostics even if another Quality step fails.
   macos:
     name: Native tests (aarch64-apple-darwin)
     needs: quality
-    if: needs.quality.outputs.docs_only != 'true'
+    if: ${{ !cancelled() && needs.quality.outputs.docs_only != 'true' }}
     runs-on: macos-15
     env:
       TARGET: aarch64-apple-darwin
@@ -67,38 +92,86 @@ jobs:
           git --no-lazy-fetch --version
       - run: cargo test --workspace --locked
       - run: cargo build --locked
+      - name: Prepare optional Linux x64 reports
+        id: reports
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        continue-on-error: true
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          rustc -vV
+          directory=$(mktemp -d "$RUNNER_TEMP/trail-reports.XXXXXXXX")
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
       - name: Exercise the CLI, Git and independent handoff reader
         shell: bash
         env:
           TRAIL_BIN: target/debug/trail${{ runner.os == 'Windows' && '.exe' || '' }}
+          TRAIL_JUNIT_DIR: ${{ steps.reports.outputs.directory }}
         run: |
-          "$PYTHON" tests/wire_fixtures.py --bin "$TRAIL_BIN"
-          "$PYTHON" tests/store_exchange.py --bin "$TRAIL_BIN" --group all
-          "$PYTHON" tests/exchange_histories.py --bin "$TRAIL_BIN" --git git
-          "$PYTHON" tests/recovery.py --bin "$TRAIL_BIN"
-          "$PYTHON" tests/git_cases.py --git git --bin "$TRAIL_BIN"
-          "$PYTHON" tests/brief_cases.py --git git --bin "$TRAIL_BIN" --group all
-          "$PYTHON" tests/real_handoff.py --git git --bin "$TRAIL_BIN" --repo .
-      - name: Interrupt local writes and merge independent Git proposals
-        if: env.TARGET == 'x86_64-unknown-linux-gnu'
+          run_native() {
+            local code=0
+            "$PYTHON" -B "$@" || code=$?
+            echo "$1 exit=$code"
+            return "$code"
+          }
+          run_native tests/wire_fixtures.py --bin "$TRAIL_BIN"
+          run_native tests/store_exchange.py --bin "$TRAIL_BIN" --group all
+          run_native tests/exchange_histories.py --bin "$TRAIL_BIN" --git git
+          run_native tests/history_reads.py --bin "$TRAIL_BIN"
+          run_native tests/event_pages.py --bin "$TRAIL_BIN"
+          run_native tests/event_changes.py --bin "$TRAIL_BIN"
+          run_native tests/reconstruction.py --bin "$TRAIL_BIN"
+          run_native tests/recovery.py --bin "$TRAIL_BIN"
+          run_native tests/git_cases.py --git git --bin "$TRAIL_BIN"
+          run_native tests/brief_cases.py --git git --bin "$TRAIL_BIN" --group all
+          run_native tests/real_handoff.py --git git --bin "$TRAIL_BIN" --repo .
+          if [[ "$TARGET" == x86_64-unknown-linux-gnu ]]; then
+            run_native tests/interruptions.py --bin "$TRAIL_BIN"
+            run_native tests/git_exchange.py --bin "$TRAIL_BIN" --git git
+          fi
+      - name: Check one small catch-up workload
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        shell: bash
         run: |
-          python3 -B tests/interruptions.py --bin target/debug/trail
-          python3 -B tests/git_exchange.py --bin target/debug/trail --git git
-      - name: Build and receive the native archive when packaging changes
+          python3 -B tools/measure_pages.py --bin target/debug/trail --agents 4 --shared 2 --updates 2 \
+            --runs 1 --limit 1 | jq -se '
+              length == 1 and (.[0].runs | length == 1) and
+              (.[0].runs[0] | .events == [9,3] and .pages == 3 and .first_returned == 1)'
+      - name: Build and receive the native archive when packaging or the toolchain changes
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
-          changes=$(git diff --name-only HEAD^1 HEAD -- LICENSE tools/package_candidate.py \
+          changes=$(git diff --name-only HEAD^1 HEAD -- LICENSE rust-toolchain.toml tools/package_candidate.py \
             tests/native_candidate.py .github/workflows/native-candidates.yml)
           if [[ -n "$changes" ]]; then
             "$PYTHON" -B tools/package_candidate.py --source . --commit "$(git rev-parse HEAD)" \
               --target "$TARGET" --out "$RUNNER_TEMP/package" --offline
           fi
+      - name: Bind the Linux x64 reports to the tested commit
+        id: evidence
+        if: steps.reports.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        env:
+          REPORTS: ${{ steps.reports.outputs.directory }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B tools/keelume_evidence.py bind "$GITHUB_SHA" "$REPORTS"
+      - uses: actions/upload-artifact@v7.0.2
+        if: steps.evidence.outcome == 'success'
+        continue-on-error: true
+        with:
+          name: native-linux-x64-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: ${{ github.event_name == 'push' && 30 || 7 }}
+          if-no-files-found: error
+          path: |
+            ${{ steps.reports.outputs.directory }}/*.xml
+            ${{ steps.reports.outputs.directory }}/map.json
 
   linux:
     name: Native tests (x86_64-unknown-linux-gnu)
     needs: quality
-    if: needs.quality.outputs.docs_only != 'true'
+    if: ${{ !cancelled() && needs.quality.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     env:
       TARGET: x86_64-unknown-linux-gnu
@@ -108,7 +181,7 @@ jobs:
   linux-arm:
     name: Native tests (aarch64-unknown-linux-gnu)
     needs: quality
-    if: needs.quality.outputs.docs_only != 'true'
+    if: ${{ !cancelled() && needs.quality.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04-arm
     env:
       TARGET: aarch64-unknown-linux-gnu
@@ -118,7 +191,7 @@ jobs:
   windows:
     name: Native tests (x86_64-pc-windows-msvc)
     needs: quality
-    if: needs.quality.outputs.docs_only != 'true'
+    if: ${{ !cancelled() && needs.quality.outputs.docs_only != 'true' }}
     runs-on: windows-2022
     env:
       TARGET: x86_64-pc-windows-msvc
@@ -128,13 +201,76 @@ jobs:
   architecture:
     name: CrateLens
     needs: quality
-    if: needs.quality.outputs.docs_only != 'true'
+    if: ${{ !cancelled() && needs.quality.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: twpochuan/cratelens@v0.1.2
+      - uses: twpochuan/cratelens@v0.2.0
         with:
+          toolchain: '1.100.1'
           config: cratelens.toml
           strict-waivers: 'true'
+
+  keelume:
+    name: Commitment evidence (advisory)
+    needs: [quality, macos, linux, linux-arm, windows, architecture]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    defaults:
+      run:
+        shell: bash
+    env: *comparison
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the comparison and evidence helpers
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE" != "$GITHUB_SHA" ]]
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            test "$(git show -s --format=%P HEAD)" = "$BASE $SUBMITTED"
+          else
+            git merge-base --is-ancestor "$BASE" "$GITHUB_SHA"
+          fi
+          python3 -B tests/evidence_cases.py
+      - name: Compare the accepted policy with the tested commit
+        working-directory: ${{ runner.temp }}
+        run: *impact
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: native-linux-x64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/originals
+          digest-mismatch: error
+      - name: Verify the producer map and required cases
+        run: |
+          code=0
+          PATH="$RUNNER_TEMP:$PATH" python3 -B tools/keelume_evidence.py check \
+            "$BASE" "$GITHUB_SHA" "$RUNNER_TEMP/originals" > "$RUNNER_TEMP/check.json" || code=$?
+          echo "check exit=$code"
+          if [[ ! -s "$RUNNER_TEMP/check.json" ]]; then
+            echo "::warning::No usable commitment report"
+            exit 3
+          fi
+          cat "$RUNNER_TEMP/check.json"
+          jq -r '"Keelume exit \($code) · \(.verdict) · evidence \(.evidence_verdict) · " +
+            "\([.requirements[] | select(.verdict == "PASS")] | length)/\(.requirements | length) passed · " +
+            "\(.impact.added | length) added · \(.impact.removed | length) removed · " +
+            "review requested \(.impact.needs_review) · unlisted failures \(.unlisted_failures | length)"' \
+            --arg code "$code" "$RUNNER_TEMP/check.json" >> "$GITHUB_STEP_SUMMARY"
+          if (( code != 0 )); then exit "$code"; fi
+          digest=$(sha256sum "$RUNNER_TEMP/originals/map.json")
+          jq -e --arg base "$BASE" --arg tested "$GITHUB_SHA" --arg digest "${digest%% *}" '
+            .schema_version == 3 and .comparison.project_id == "trail-core" and
+            .comparison.base_sha == $base and .comparison.head_sha == $tested and
+            .evidence_map_sha256 == $digest and
+            (.inputs | length > 0 and all(.[]; .source == "mapped_import")) and
+            .verdict == "PASS" and .evidence_verdict == "PASS" and
+            .impact.needs_review == false and .unlisted_failures == []' "$RUNNER_TEMP/check.json"
+      - name: Flag unavailable or disputed evidence
+        if: failure()
+        run: echo "::warning::Check the comparison, native jobs and original reports before relying on this handoff."

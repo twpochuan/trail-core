@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 import time
 
 from store_exchange import coordinate, fixture, init, packet, response
+from native_cases import finish
 from wire_fixtures import Client, FIXTURES, ROOT, canonical, revision
 
 
@@ -44,7 +45,7 @@ def during_write(client, path, *words):
 
 def interrupt_wal(client, path, words):
     # Start with an empty WAL. Allow one complete frame and terminate this
-    # writer on the next write. All four operations touch multiple pages.
+    # writer on the next write. Each tested operation touches multiple pages.
     with closing(sqlite3.connect(path)) as reader:
         assert reader.execute("PRAGMA journal_mode").fetchone() == ("wal",)
         assert reader.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0)
@@ -112,6 +113,7 @@ def wal_retries(binary, root):
     with closing(sqlite3.connect(path)) as reader:
         assert rows(reader) == after
     assert response(client, "store", "check")["receipts"] == 1
+    return "wal_retries"
 
 
 def limit_file_size():
@@ -175,13 +177,45 @@ def run(binary, root):
     assert snapshot_started()
     assert not (dest / "trail.sqlite3").exists()
     assert response(client, "store", "backup", root / "retry") == response(client, "store", "check")
+    return "rollback_and_backup"
+
+
+def interrupted_cuts(binary, root, journal):
+    client = Client(binary, root)
+    client.run("init", "--journal", journal)
+    path = root / "trail.sqlite3"
+
+    def retained():
+        with closing(sqlite3.connect(path)) as db:
+            tables = db.execute("SELECT name FROM sqlite_schema WHERE name IN ('read_members','read_cuts')")
+            return {name: db.execute(f"SELECT * FROM {name} ORDER BY 1").fetchall() for name, in tables}
+
+    for count, name in enumerate(("S1", "D1"), 1):
+        client.ingest(fixture(name))
+        before = retained()
+        if journal == "wal":
+            interrupt_wal(client, path, ("event", "cut"))
+        else:
+            during_write(client, path, "event", "cut")
+        assert retained() == before
+        cut = response(client, "event", "cut")
+        assert cut["events"] == count and response(client, "event", "cut") == cut
+        assert response(client, "store", "check")["events"] == count
+    return "cut_" + journal
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", required=True, type=Path)
     args = parser.parse_args()
+    if not __debug__:
+        raise SystemExit("Python assertions are required")
+    binary = args.bin.resolve(strict=True)
+    completed = []
     with TemporaryDirectory(prefix="trail-interrupt-") as folder:
-        wal_retries(args.bin.resolve(strict=True), Path(folder) / "wal")
-        run(args.bin.resolve(strict=True), Path(folder))
+        for journal in ("wal", "delete"):
+            completed.append(interrupted_cuts(binary, Path(folder) / f"cuts-{journal}", journal))
+        completed.append(wal_retries(binary, Path(folder) / "wal"))
+        completed.append(run(binary, Path(folder)))
+    finish("interruptions", completed, ("cut_wal", "cut_delete", "wal_retries", "rollback_and_backup"))
     print("PASS WAL and rollback interruptions, lost replies, rebuild and failed snapshots")

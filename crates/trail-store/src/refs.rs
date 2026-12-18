@@ -1,8 +1,9 @@
 use crate::error::StoreError;
 use crate::events;
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
-use serde_json::{json, Map, Value};
-use trail_model::{parse_json, valid_coordinate, WireError};
+use crate::request::{invalid, nonempty, request};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use serde_json::{json, Value};
+use trail_model::valid_coordinate;
 
 const MAX_GENERATION: i64 = 9_007_199_254_740_991;
 
@@ -20,32 +21,6 @@ pub(crate) const SCHEMA: &str = "
         PRIMARY KEY(caller, request_id)
     ) WITHOUT ROWID;
 ";
-
-fn invalid() -> StoreError {
-    StoreError::new("invalid_request", "Invalid control request")
-}
-
-fn request(input: &[u8], op: &str, fields: &[&str]) -> Result<Value, StoreError> {
-    let value = parse_json(input).map_err(|e| match e {
-        WireError::ResourceLimit => StoreError::new("resource_limit", e.to_string()),
-        _ => invalid(),
-    })?;
-    let body = value.as_object().ok_or_else(invalid)?;
-    if body.len() != fields.len()
-        || !fields.iter().all(|key| body.contains_key(*key))
-        || body["op"].as_str() != Some(op)
-    {
-        return Err(invalid());
-    }
-    Ok(value)
-}
-
-fn nonempty<'a>(body: &'a Map<String, Value>, name: &str) -> Result<&'a str, StoreError> {
-    body.get(name)
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(invalid)
-}
 
 pub(crate) fn alias_request(input: &[u8]) -> Result<(String, String), StoreError> {
     let body = request(input, "lookup_alias", &["op", "key", "value"])?;
@@ -93,6 +68,48 @@ pub(crate) fn get(connection: &Connection, key: &str) -> Result<Value, StoreErro
     Ok(json!({"code":"ok","generation":generation,"target":target}))
 }
 
+fn recorded(
+    db: &Connection,
+    caller: &str,
+    id: &str,
+) -> Result<Option<(String, String)>, StoreError> {
+    db.query_row(
+        "SELECT intent, reply FROM ref_receipts WHERE caller = ?1 AND request_id = ?2",
+        params![caller, id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .optional()
+    .map_err(StoreError::sqlite)
+}
+
+pub(crate) fn receipt(
+    db: &Transaction<'_>,
+    authority: &str,
+    raw: &[u8],
+) -> Result<Value, StoreError> {
+    let value = request(raw, "receipt", &["op", "store_id", "caller", "request_id"])?;
+    let body = value.as_object().ok_or_else(invalid)?;
+    let store = nonempty(body, "store_id")?;
+    let caller = nonempty(body, "caller")?;
+    let id = nonempty(body, "request_id")?;
+    if !trail_model::is_uuid(store) {
+        return Err(invalid());
+    }
+    if store != authority {
+        return Err(StoreError::new(
+            "authority_mismatch",
+            "The selected authority differs from the request",
+        ));
+    }
+    let receipt = match recorded(db, caller, id)? {
+        Some((intent, reply)) => {
+            json!({"intent":decode_stored(&intent)?,"reply":decode_stored(&reply)?})
+        }
+        None => Value::Null,
+    };
+    Ok(json!({"code":"ok","store_id":authority,"caller":caller,"request_id":id,"receipt":receipt}))
+}
+
 pub(crate) fn cas(connection: &mut Connection, raw: &[u8]) -> Result<Value, StoreError> {
     let value = request(
         raw,
@@ -123,15 +140,7 @@ pub(crate) fn cas(connection: &mut Connection, raw: &[u8]) -> Result<Value, Stor
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(StoreError::sqlite)?;
-    let receipt: Option<(String, String)> = tx
-        .query_row(
-            "SELECT intent, reply FROM ref_receipts WHERE caller = ?1 AND request_id = ?2",
-            params![caller, id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-        .map_err(StoreError::sqlite)?;
-    if let Some((stored_intent, reply)) = receipt {
+    if let Some((stored_intent, reply)) = recorded(&tx, caller, id)? {
         if intent != stored_intent {
             return Err(StoreError::new(
                 "request_id_conflict",

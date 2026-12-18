@@ -25,6 +25,25 @@ id = "no-ffi"
 targets = ["@ffi"]
 only_from = []
 
+[[rules.gateway]]
+id = "git-process"
+targets = ["std::process::Command::**"]
+only_from = ["trail::git_tree"]
+reason = "Keep process launches in the Git adapter that isolates checkout state and disables lazy fetches."
+
+[[rules.gateway]]
+id = "sqlite-owner"
+targets = ["rusqlite::**", "libsqlite3_sys::**"]
+only_from = ["trail_store::**"]
+reason = "Use the store API for persistence. Only trail-store may access SQLite directly."
+
+[[rules.construct]]
+id = "validated-event"
+type = "trail_model::event::Event"
+# The test helper fabricates cyclic histories and conflicting bytes for one revision.
+only_from = ["trail_model::event::decode_value", "trail_store::events::tests::verified"]
+reason = "Use the model decoder to validate the body and compute its revision ID."
+
 [[rules.public_api_forbid]]
 id = "storage-api"
 crate = "trail_store"
