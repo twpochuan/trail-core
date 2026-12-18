@@ -129,6 +129,20 @@ class ReleaseCases(unittest.TestCase):
                                    f"?branch=main&event=push&head_sha={SOURCE}&per_page=1")
             output.assert_any_call("gh", "api", "repos/owner/repo/actions/runs/42/attempts/2/jobs?per_page=100")
 
+    def test_local_preview_checks_foundation_only_on_request(self):
+        args = ["release_version.py", SOURCE, "patch"]
+        with (patch.dict(os.environ, {"GH_REPO": "owner/repo"}, clear=True),
+              patch.object(sys, "argv", args), patch.object(versions, "output") as output,
+              patch("builtins.print") as write, redirect_stderr(None)):
+            output.side_effect = ["[[]]", '[package]\nversion = "0.1.0"', ""]
+            versions.main()
+            write.assert_called_once_with("v0.1.0")
+
+            args.append("--require-foundation")
+            output.side_effect = ['{"workflow_runs": []}']
+            with self.assertRaisesRegex(SystemExit, "^1$"):
+                versions.main()
+
     def test_select_version(self):
         stable = {"tag_name": TAG, "draft": False, "prerelease": False}
         releases = [stable, dict(stable, tag_name="v2.0.0", prerelease=True)]
