@@ -72,6 +72,7 @@ def receive(args, root):
     # The executable runs from a fresh directory with no developer tools on PATH.
     env = dict(os.environ, PATH="", PYTHONDONTWRITEBYTECODE="1")
     env.pop("PYTHONOPTIMIZE", None)
+    env.pop("TRAIL_JUNIT_DIR", None)
     subprocess.run([moved / exe, "--help"], cwd=root, env=env, check=True)
     tests = Path(__file__).resolve().parent
     for group in ("packet", "cas"):

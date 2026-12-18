@@ -171,6 +171,8 @@ cargo test --workspace --locked
 
 Foundation runs on PRs and pushes to `main`. Run `python3 -B tests/release_cases.py` with Python 3.11 or later to check version selection and publication offline. Foundation also builds the CLI and exercises [compatibility and exchange](docs/conformance.md), ref races, recovery, Git comparisons and the recorded handoff on each supported platform. The handoff replay requires full Git history and a Git executable that supports `--no-lazy-fetch`. For the optional offline Lean model, run `python3 tools/check.py --lean` after installing the pinned Lean toolchain, or select an executable with `--lean PATH`. [Foundation workflow](.github/workflows/foundation.yml)
 
+For a change to shipped behavior, review the [commitment inventory](docs/commitment-coverage.md). Foundation uses [Keelume 4.1.0](docs/keelume.md) to compare selected Linux x64 results with the accepted policy. This advisory check requires no local installation.
+
 ## Project documents
 
 [Local workload measurements](docs/workload.md) | [Failure recovery](docs/recovery.md#failure-boundaries) | [Offline proof scope](docs/lean.md)

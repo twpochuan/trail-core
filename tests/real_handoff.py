@@ -1,6 +1,7 @@
 """Replay the retained Git handoff from a fresh receiving store."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -8,9 +9,11 @@ import tempfile
 
 from git_environment import isolate_git
 from handoff_compare import assert_same
+from native_cases import finish
 from replay_handoff import revision_args, run
 
 ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_RECORD = ROOT / "fixtures/git-handoff"
 
 
 def observed_handoff(trail, record, decision, git, reviewed):
@@ -111,6 +114,7 @@ def check_older_adoption(trail, folder, audit, original):
     pin, = source["annotations"]["core/anchors"]
     assert pin == {"target": passage["target"], "at": passage["at"]}
     assert trail("brief", "open", "-", obj=pin).hex() == passage["bytes_hex"]
+    return "older_adoption"
 
 
 def adoption_and_disclosure(client, early, late, packet, decision, source):
@@ -170,7 +174,7 @@ def adoption_and_disclosure(client, early, late, packet, decision, source):
         body = json.loads(private("event", "get", *revision_args(note)))
         assert body["edges"] == [{"verb": "contradicts", "to": target}]
         assert public_view() == public
-    print("PASS independent adoption, receipt replay and private reference isolation")
+    return "authority_isolation"
 
 
 def replay(args, work):
@@ -179,7 +183,7 @@ def replay(args, work):
     packet = args.record / "events.json"
     decision = json.loads(shared.read_bytes())
     binding = record.get("binding_commit", record["comparison_commit"])
-    repo = args.repo.resolve(strict=True)
+    repo = args.repo
     git_command = [args.git, "--no-lazy-fetch", "--no-replace-objects"]
     if repo.is_file():
         restored = work / "history.git"
@@ -236,7 +240,7 @@ def replay(args, work):
     adoption = capture_older_adoption(adopter, packet, decision)
     older = capture("older", adopter)
     audit.write_text(json.dumps({**adoption, "inputs": older["inputs"]}), encoding="utf-8")
-    adoption_and_disclosure(client, early, late, packet, decision, record["source"])
+    isolation = adoption_and_disclosure(client, early, late, packet, decision, record["source"])
 
     # The two live receivers converged. Their distinct earlier reports must still replay.
     stores.rename(work / "offline")
@@ -244,7 +248,7 @@ def replay(args, work):
         run(replay_command(work / folder, "--verify"))
     original = json.loads((work / "reviewed/observed.json").read_bytes())["observed"]
     assert older["observed"]["decision"] == original["decision"] and not older["observed"]["passages"]
-    check_older_adoption(client("fresh"), work / "older", audit, original)
+    older_adoption = check_older_adoption(client("fresh"), work / "older", audit, original)
     missing = work / "empty.git"
     run([*git_command, "init", "--bare", "-q", missing])
     failed = subprocess.run(replay_command(work / "reviewed", "--verify", missing), capture_output=True)
@@ -275,7 +279,7 @@ def replay(args, work):
                             capture_output=True)
     assert failed.returncode and not failed.stdout
     assert failed.stderr.strip() == b"Cannot replay handoff: Duplicate JSON member in observation"
-    print("PASS offline handoff replay, review visibility, older adoption and missing Git history")
+    return isolation, older_adoption, "handoff_replay"
 
 
 if __name__ == "__main__":
@@ -283,9 +287,20 @@ if __name__ == "__main__":
     parser.add_argument("--bin", type=Path, required=True)
     parser.add_argument("--git", default="git")
     parser.add_argument("--repo", type=Path, required=True, help="Real Git checkout or a local history bundle")
-    parser.add_argument("--record", type=Path, default=ROOT / "fixtures/git-handoff")
+    parser.add_argument("--record", type=Path, default=DEFAULT_RECORD)
     options = parser.parse_args()
+    if not __debug__:
+        raise SystemExit("Python assertions are required")
+    # A parent started with -E can ignore optimization that its child readers would inherit.
+    os.environ.pop("PYTHONOPTIMIZE", None)
     isolate_git(options.git)
     options.bin = options.bin.resolve(strict=True)
+    options.repo = options.repo.resolve(strict=True)
+    options.record = options.record.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="trail-real-handoff-") as temp:
-        replay(options, Path(temp))
+        completed = replay(options, Path(temp))
+    assert completed is not None, "Handoff replay did not finish"
+    finish("real_handoff", completed, ("authority_isolation", "older_adoption", "handoff_replay"),
+           report=options.repo == ROOT and options.record == DEFAULT_RECORD)
+    print("PASS independent adoption, receipt replay and private reference isolation")
+    print("PASS offline handoff replay, review visibility, older adoption and missing Git history")

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 
+from native_cases import finish
 from store_exchange import canonical, coordinate, init, packet, response, revision
 from wire_fixtures import ROOT, load_json
 
@@ -78,6 +79,7 @@ def two_readers(binary, root):
     # Neither new revision sorts after the old maximum.
     ids = expected["revisions"]
     assert max(ids[n] for n in expected["B"]["batch"]) < max(ids[n] for n in expected["A"]["batch"])
+    return "two_readers"
 
 
 def intermediate_heads(binary, root):
@@ -105,6 +107,7 @@ def intermediate_heads(binary, root):
     assert exports[0] == exports[1]
     complete = packet(*sorted([start, closed, reopened, unrelated], key=revision))
     assert canonical(json.loads(exports[0])) == canonical(complete)
+    return "intermediate_heads"
 
 
 if __name__ == "__main__":
@@ -115,6 +118,8 @@ if __name__ == "__main__":
         raise SystemExit("Python assertions are required")
     with tempfile.TemporaryDirectory(prefix="trail-history-") as directory:
         binary = args.bin.resolve(strict=True)
-        two_readers(binary, Path(directory))
-        intermediate_heads(binary, Path(directory))
+        completed = []
+        for exercise in (two_readers, intermediate_heads):
+            completed.append(exercise(binary, Path(directory)))
+    finish("history_reads", completed, ("two_readers", "intermediate_heads"))
     print("PASS fixed references, exact citations and distinct intermediate heads")

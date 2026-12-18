@@ -4,6 +4,8 @@ trail-core preserves immutable revisions, exchanges them across stores and lets 
 
 **[Fixed reads and incremental recovery](docs/event-pages.md) are available.** An agent can finish reading the same history after another writer adds evidence. A second reader can discover what changed without starting over. The [reference cases](tests/history_reads.py) establish the answers using complete event packets.
 
+Use the [M1–M3 inventory](docs/commitment-coverage.md) to find the native checks behind each promise. The [Keelume rollout](docs/keelume.md) adds advisory comparisons to development and review. Prioritize historical data and compatibility before considering required checks. Keep enforcement decisions separate from new application features.
+
 ## M1 - The minimum contract
 
 The [M1 contract](docs/m1-contract.md) defines the wire rules. The [recorded handoff](docs/git-handoff.md#wire-decision) retained `trail-core/event/2-draft` for events and `trail-core/packet/1` for exchange. Keep valid historical data readable under its original format and preserve its meaning across releases.

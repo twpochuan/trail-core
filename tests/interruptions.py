@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 import time
 
 from store_exchange import coordinate, fixture, init, packet, response
+from native_cases import finish
 from wire_fixtures import Client, FIXTURES, ROOT, canonical, revision
 
 
@@ -112,6 +113,7 @@ def wal_retries(binary, root):
     with closing(sqlite3.connect(path)) as reader:
         assert rows(reader) == after
     assert response(client, "store", "check")["receipts"] == 1
+    return "wal_retries"
 
 
 def limit_file_size():
@@ -175,6 +177,7 @@ def run(binary, root):
     assert snapshot_started()
     assert not (dest / "trail.sqlite3").exists()
     assert response(client, "store", "backup", root / "retry") == response(client, "store", "check")
+    return "rollback_and_backup"
 
 
 def interrupted_cuts(binary, root, journal):
@@ -198,6 +201,7 @@ def interrupted_cuts(binary, root, journal):
         cut = response(client, "event", "cut")
         assert cut["events"] == count and response(client, "event", "cut") == cut
         assert response(client, "store", "check")["events"] == count
+    return "cut_" + journal
 
 
 if __name__ == "__main__":
@@ -206,9 +210,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not __debug__:
         raise SystemExit("Python assertions are required")
+    binary = args.bin.resolve(strict=True)
+    completed = []
     with TemporaryDirectory(prefix="trail-interrupt-") as folder:
         for journal in ("wal", "delete"):
-            interrupted_cuts(args.bin.resolve(strict=True), Path(folder) / f"cuts-{journal}", journal)
-        wal_retries(args.bin.resolve(strict=True), Path(folder) / "wal")
-        run(args.bin.resolve(strict=True), Path(folder))
+            completed.append(interrupted_cuts(binary, Path(folder) / f"cuts-{journal}", journal))
+        completed.append(wal_retries(binary, Path(folder) / "wal"))
+        completed.append(run(binary, Path(folder)))
+    finish("interruptions", completed, ("cut_wal", "cut_delete", "wal_retries", "rollback_and_backup"))
     print("PASS WAL and rollback interruptions, lost replies, rebuild and failed snapshots")

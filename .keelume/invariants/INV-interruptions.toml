@@ -1,0 +1,10 @@
+statement = "After interrupted local writes, captures and backups, preserve committed state and allow safe retries under the exercised journal modes."
+
+[verify.linux_x64]
+check = "suite_linux_x64"
+cases = [
+    ["tests.interruptions", "cut_wal"],
+    ["tests.interruptions", "cut_delete"],
+    ["tests.interruptions", "wal_retries"],
+    ["tests.interruptions", "rollback_and_backup"],
+]

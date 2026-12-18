@@ -1,0 +1,9 @@
+statement = "Resume a split change interval without publishing a partial result. Match replay after a late review and recognize when a new baseline is necessary."
+
+[verify.linux_x64]
+check = "suite_linux_x64"
+cases = [
+    ["tests.event_changes", "interrupted"],
+    ["tests.event_changes", "late_review"],
+    ["tests.event_changes", "gap"],
+]

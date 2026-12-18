@@ -95,10 +95,12 @@ def replay(binary, git, directory, case):
     forwarded = response(second, "event", "export")
     deliver(third, forwarded, size)
     deliver(third, forwarded, 0)
+    rebuilds = []
     for store in (first, second, third):
         verify(store)
-        store.run("store", "rebuild")
+        rebuilds.append(response(store, "store", "rebuild"))
         verify(store)
+    assert rebuilds == [{"code": "ok"}] * 3
     return "replay"
 
 

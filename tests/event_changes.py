@@ -7,6 +7,7 @@ import tempfile
 
 from event_pages import capture, expected, page, request, traverse
 from history_reads import correction, deliver, key, verify
+from native_cases import finish
 from store_exchange import canonical, coordinate, fixture, init, packet, response, revision
 from wire_fixtures import Client, ROOT, load_json
 
@@ -103,16 +104,22 @@ def interrupted(binary, root):
     assert response(fresh, "event", "export") == packet()
     publish(receiver, batch, 2)
     assert position.read_bytes() == before and receiver.run("event", "export") == baseline
-    publish(receiver, pending_batch(), 0)
+    retry = pending_batch()
+    assert retry == batch
+    publish(receiver, retry, 0)
     pending.replace(position)
     assert position.read_text(encoding="ascii") == b
     receiver.run("store", "rebuild")
     verify(receiver, r, labels + answers["B"]["batch"], answers["B"])
     checkpoint(pending, c)
-    publish(receiver, pending_batch(), 1)
+    # The insertion count alone cannot expose a redundant fetch from the older cut.
+    following = pending_batch()
+    assert following == packet(later)
+    publish(receiver, following, 1)
     pending.replace(position)
     assert position.read_text(encoding="ascii") == c
     assert receiver.run("event", "export") == sender.run("event", "export")
+    return "interrupted"
 
 
 def late_review(binary, root):
@@ -134,6 +141,7 @@ def late_review(binary, root):
     assert canonical(incoming) == canonical([
         {"source": coordinate(review["body"]), "to": coordinate(target), "current": True,
          "verb": review["body"]["edges"][0]["verb"]}])
+    return "late_review"
 
 
 def gap(binary, root):
@@ -190,7 +198,9 @@ def gap(binary, root):
     copy.read(source, revision(source), error="revision_not_found")
     deliver(right, [source], 1)
     d = capture(right, 4)
-    publish(copy, stage(right, changes(c, d)), 1)
+    resumed = stage(right, changes(c, d))
+    assert resumed == packet(source)
+    publish(copy, resumed, 1)
     assert copy.run("event", "export") == right.run("event", "export")
     assert copy.read(source, revision(source)) == canonical(source) + b"\n"
 
@@ -201,6 +211,7 @@ def gap(binary, root):
     page(left, changes(empty, b), "damaged_history")
     for after in (None, part["next"]):
         page(left, changes(a, b, after=after), "damaged_history")
+    return "gap"
 
 
 if __name__ == "__main__":
@@ -210,6 +221,9 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Python assertions are required")
     with tempfile.TemporaryDirectory(prefix="trail-changes-") as directory:
+        binary = args.bin.resolve(strict=True)
+        completed = []
         for exercise in (interrupted, late_review, gap):
-            exercise(args.bin.resolve(strict=True), Path(directory))
+            completed.append(exercise(binary, Path(directory)))
+    finish("event_changes", completed, ("interrupted", "late_review", "gap"))
     print("PASS bounded event changes, interrupted delivery, replay, late review and new baseline")

@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 
+from native_cases import finish
 from wire_fixtures import Client, FIXTURES, canonical, revision
 
 
@@ -85,20 +86,27 @@ def check_packet(binary, root):
         "code": "ok", "generation": 0, "target": None}
     local = {**claim, "ref_key": "refs/work/other"}
     receipt = accept(receiver, local, 1)
+    query = dict(op="receipt", store_id=original_ids[1], caller=local["caller"], request_id=local["request_id"])
+    snapshot = response(receiver, "store", "check")
 
     novel = {**decision, "parents": [revision(decision)], "text": "A valid next revision"}
     conflict = {**decision, "text": "Another creation for the same object"}
     tampered = packet(novel, decision)
     tampered["events"][1]["revision_id"] = "sha256:" + "f" * 64
     missing = "sha256:" + "0" * 64
-    # The second member depends on the first, so ancestry ordering must stage it first.
+    # Each invalid child depends on the valid new revision, forcing it to be staged first.
+    child = {**novel, "parents": [revision(novel)]}
     late_failure = {**novel, "parents": sorted([revision(novel), missing])}
+    related = {**novel, "parents": sorted([revision(decision), revision(novel)])}
     for invalid, code in [
         ({**packet(), "format": "trail-core/packet/99"}, "unsupported_packet_format"),
         ({"format": expected["format"], "events": [{}]}, "invalid_packet"),
         (tampered, "digest_mismatch"),
         (packet(conflict, novel), "origin_conflict"),
         (packet(novel, late_failure), "missing_parent"),
+        (packet(novel, {**child, "object": source["object"]}), "cross_object_parent"),
+        (packet(novel, {**child, "kind": source["kind"]}), "kind_mismatch"),
+        (packet(novel, related), "related_merge_parents"),
     ]:
         receiver.run("event", "import", "-", data=canonical(invalid), error=code)
         assert receiver.run("event", "export") == exported
@@ -106,7 +114,11 @@ def check_packet(binary, root):
         assert response(receiver, "event", "get", key["origin_store_id"], key["object_ulid"]) == [
             coordinate(decision)]
         assert response(receiver, "ref", "get", local["ref_key"]) == receipt
+        stored = response(receiver, "ref", "receipt", "-", body=query)["receipt"]
+        assert canonical(stored) == canonical({"intent": local, "reply": receipt}), code
+        assert response(receiver, "store", "check") == snapshot, code
     receiver.read(novel, revision(novel), error="revision_not_found")
+    return "packet"
 
 
 def check_queries(binary, root):
@@ -148,6 +160,8 @@ def check_queries(binary, root):
     separate = {**change, "parents": [revision(change)],
                 "edges": [{"verb": "verifies", "to": revised_target}]}
     client.ingest(amended)
+    for body in (decision, amended):
+        assert client.read(body, revision(body)) == canonical(body) + b"\n"
     client.ingest(separate)
     assert response(client, *arguments, "--rev", revised_target["revision_id"]) == [
         {"source": coordinate(separate), "verb": "verifies", "to": revised_target, "current": True}]
@@ -155,6 +169,7 @@ def check_queries(binary, root):
     last = {**new, "parents": [revision(new)], "annotations": {}}
     client.ingest(last)
     assert response(client, "alias", "lookup", "-", body=lookup) == {"objects": [source["object"]]}
+    return "queries"
 
 
 def race(client, requests, command=("ref", "cas")):
@@ -170,10 +185,13 @@ def race(client, requests, command=("ref", "cas")):
         for process, (out, err) in zip((first, second), outputs):
             if process.returncode == 0:
                 assert not err
-                results.append(json.loads(out))
+                result = json.loads(out)
+                assert result.get("code", "ok") == "ok", result
             else:
                 assert not out
-                results.append(json.loads(err))
+                result = json.loads(err)
+                assert command == ("ref", "cas") and result == {"code": "generation_conflict"}, result
+            results.append(result)
     return results
 
 
@@ -196,6 +214,7 @@ def check_retry(binary, root):
                             "target": coordinate(new)}, 2)
     assert race(client, [claim] * 2) == [receipt] * 2
     refuse(client, {**claim, "target": None}, "request_id_conflict")
+    refuse(client, {**claim, "expected_generation": 2}, "request_id_conflict")
     assert response(client, "ref", "get", claim["ref_key"]) == later
     assert response(client, "store", "check")["receipts"] == 2
 
@@ -211,6 +230,7 @@ def check_retry(binary, root):
     revised = response(client, "event", "get", *obj, "--rev", left["revision_id"])
     assert revised["parents"] == [first["revision_id"]] and revised["text"] == change["text"]
     assert response(client, "store", "check")["events"] == 7
+    return "retry"
 
 
 def check_cas(binary, root):
@@ -222,6 +242,8 @@ def check_cas(binary, root):
     assert trace["steps"][0]["request"] == json.loads((FIXTURES / "cas/claim.json").read_bytes())
     assert canonical(response(client, "ref", "get", key)) == canonical(trace["initial"])
     # Each CLI call reopens the same authority, including the replay after reclaim.
+    refusals = set()
+    replayed_clear = False
     for step in trace["steps"]:
         request, expected = step["request"], step["reply"]
         if expected["code"] == "ok":
@@ -229,8 +251,13 @@ def check_cas(binary, root):
             assert canonical(reply) == canonical(expected), (step, reply)
         else:
             refuse(client, request, expected["code"])
+            refusals.add(expected["code"])
         if "state" in step:
             assert canonical(response(client, "ref", "get", key)) == canonical(step["state"])
+            if expected["code"] == "ok" and expected["target"] is None:
+                replayed_clear |= step["state"]["generation"] > expected["generation"]
+    assert replayed_clear, "Expected the original clear receipt after reclaim"
+    assert {"request_id_conflict", "invalid_request", "generation_conflict", "target_not_found"} <= refusals
 
     assert canonical(response(client, "ref", "get", key)) == canonical(trace["before_race"])
     candidates = trace["race"]["requests"]
@@ -251,10 +278,12 @@ def check_cas(binary, root):
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
         assert not db.execute("SELECT name FROM sqlite_schema WHERE name='refs'").fetchone()
+    return "cas"
 
 
 def check_receipt(binary, root):
     claim = json.loads((FIXTURES / "cas/claim.json").read_bytes())
+    completed_modes = []
     for mode in ("wal", "delete"):
         store = root / mode
         client = Client(binary, store)
@@ -278,6 +307,7 @@ def check_receipt(binary, root):
         # A new CAS would now succeed. Looking for a reply cannot attempt it,
         # even while another process holds the writer reservation.
         with closing(sqlite3.connect(store / "trail.sqlite3")) as writer:
+            assert writer.execute("PRAGMA journal_mode").fetchone() == (mode,)
             writer.execute("BEGIN IMMEDIATE")
             lookup(None)
         assert response(client, "store", "check")["receipts"] == 0
@@ -317,6 +347,9 @@ def check_receipt(binary, root):
             damaged.execute("DROP TABLE refs")
         assert not Client(binary, backup).run("ref", "receipt", "-", data=canonical(req),
                                               error="store_database")
+        completed_modes.append(mode)
+    assert sorted(completed_modes) == ["delete", "wal"], completed_modes
+    return "receipt"
 
 
 def check_schema(binary, root):
@@ -330,6 +363,7 @@ def check_schema(binary, root):
     request = dict(op="receipt", store_id=fixture("D1")["object"]["origin_store_id"], caller="alex", request_id="A")
     client.run("ref", "receipt", "-", data=canonical(request), error="unsupported_store_schema")
     assert path.read_bytes() == before
+    return "schema"
 
 
 if __name__ == "__main__":
@@ -342,8 +376,15 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Python assertions are required")
     binary = args.bin.resolve(strict=True)
-    for name, check in checks.items():
-        if args.group in ("all", name):
-            with tempfile.TemporaryDirectory(prefix=f"trail-{name}-") as directory:
-                check(binary, Path(directory))
-            print(f"PASS store exchange: {name}")
+    completed = []
+    groups = checks if args.group == "all" else (args.group,)
+    for name in groups:
+        with tempfile.TemporaryDirectory(prefix=f"trail-{name}-") as directory:
+            result = checks[name](binary, Path(directory))
+        assert result == name, (name, result)
+        completed.append(result)
+        print(f"PASS store exchange: {name}")
+    if args.group == "all":
+        finish("store_exchange", completed, ("packet", "queries", "retry", "cas", "receipt", "schema"))
+    else:
+        assert completed == [args.group], completed

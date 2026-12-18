@@ -1,0 +1,8 @@
+statement = "Brief reports keep reviews on the exact revision through corrections. Follow direct evidence by the full target and recover the original passage from its pin."
+
+[verify.linux_x64]
+check = "suite_linux_x64"
+cases = [
+    ["tests.brief_cases", "brief"],
+    ["tests.brief_cases", "readback"],
+]

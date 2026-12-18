@@ -9,6 +9,7 @@ import tempfile
 
 from git_environment import isolate_git
 from handoff_compare import assert_same
+from native_cases import finish
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO_ID = "950a962c-3b32-4c48-acd3-56e450c1440a"
@@ -102,13 +103,23 @@ def history(case):
     missing = {**decision, "revision_id": "sha256:" + "0" * 64}
     left = case.create("decide", "alex", "Keep the first procedure", parent=decision,
                        cites=[evidence, missing])
-    right = case.create("decide", "alex", "Adopt the other check", parent=decision, cites=[middle])
+    # Keep the digest but change one field of the permanent key at a time.
+    other_keys = ({"origin_store_id": "11111111-1111-4111-8111-111111111111"},
+                  {"object_ulid": middle["object_ulid"]})
+    mismatched = [{**evidence, **change} for change in other_keys]
+    right = case.create("decide", "alex", "Adopt the other check", parent=decision,
+                        cites=[middle, *mismatched])
+    for change in other_keys:
+        target = {**left, **change}
+        review = case.create("review", "pat", "Different object", stance="verifies", to=target)
+        assert case.body(review)["edges"] == [{"verb": "verifies", "to": target}]
     confirms = case.create("review", "sam", "Confirmed this exact approach", stance="verifies", to=left)
     old = case.create("review", "blair", "Challenge the old procedure", stance="contradicts", to=left)
     current = case.create("review", "blair", "Challenge still applies", stance="contradicts", to=left,
                           parent=old)
-    return dict(decision=decision, evidence=evidence, replacement=replacement, left=left, right=right, missing=missing,
-                confirms=confirms, current=current, old=old, retired=retired, anchor=anchor)
+    return dict(decision=decision, evidence=evidence, replacement=replacement, left=left, right=right,
+                missing=missing, mismatched=mismatched, confirms=confirms, current=current, old=old,
+                retired=retired, anchor=anchor)
 
 
 def same_items(actual, expected):
@@ -125,7 +136,8 @@ def expected_review(head, coord, actor, verb, text):
 def verify_brief(case, h):
     report = case.inspect(h["decision"])
     same_items(report["heads"], [h["left"], h["right"]])
-    same_items(report["unresolved"], [{"reporting_head": h["left"], "evidence": h["missing"]}])
+    same_items(report["unresolved"], [{"reporting_head": h["left"], "evidence": h["missing"]}] +
+               [{"reporting_head": h["right"], "evidence": pin} for pin in h["mismatched"]])
     same_items(report["reviews"], [
         expected_review(h["left"], h["confirms"], "sam", "verifies", "Confirmed this exact approach"),
         expected_review(h["left"], h["current"], "blair", "contradicts", "Challenge still applies"),
@@ -159,10 +171,11 @@ def verify_brief(case, h):
     assert case.path(GUIDE, store=mirror) == reverse
     assert case.body(h["evidence"], store=mirror) == case.body(h["evidence"])
     copy = case.create("source", "alex", "Same bytes elsewhere", path="docs/copy.txt")
-    # Even the same path and blob need a recognized scheme to enter the Git lookup.
+    # The same path and blob need both a recognized scheme and the bound repository.
     other = {"target": {**anchor["target"], "scheme": "example"}, "at": anchor["at"]}
+    foreign = {**anchor, "target": {**anchor["target"], "repo": "950a962c-3b32-4c48-acd3-56e450c1440b"}}
     opaque = {**case.body(h["evidence"]), "parents": [h["evidence"]["revision_id"]],
-              "annotations": {"core/anchors": [other]}}
+              "annotations": {"core/anchors": [other, foreign]}}
     opaque_head = case.command("event", "ingest", "-", body=opaque)
     packet = case.command("event", "export")
     for store, target in [(case.store, h["left"]), (mirror, h["right"])]:
@@ -174,7 +187,7 @@ def verify_brief(case, h):
         assert case.command("ref", "get", "refs/choice", store=store)["target"] == target
         assert case.inspect(h["decision"], store=store) == report
         assert case.body(opaque_head, store=store) == opaque
-        # Coordinate reports include both source heads. Only the sibling has a Git pin.
+        # Only the sibling has a Git pin in this repository.
         source_view = case.inspect(opaque_head, store=store)
         sibling, = source_view["evidence"]
         same_items(source_view["heads"], [opaque_head, h["replacement"]])
@@ -188,7 +201,7 @@ def verify_brief(case, h):
     rows = case.path(GUIDE)["evidence"]
     same_items([(row["evidence"], row["result"]["status"]) for row in rows],
                [(h["evidence"], "file_changed"), (latest, "file_unchanged")])
-    return report
+    return "brief"
 
 
 def compare_readers(case, coord):
@@ -257,6 +270,7 @@ def verify_readback(case, h):
     loose.write_bytes(b"corrupt loose object")
     proc = subprocess.run([*reader, "--packet", packet], capture_output=True)
     assert proc.returncode and b"Git read failed" in proc.stderr and not proc.stdout
+    return "readback"
 
 
 def main():
@@ -265,16 +279,23 @@ def main():
     parser.add_argument("--git", default=os.environ.get("TRAIL_GIT", "git"))
     parser.add_argument("--group", choices=("brief", "readback", "all"), default="all")
     args = parser.parse_args()
+    if not __debug__:
+        raise SystemExit("Python assertions are required")
     isolate_git(args.git)
+    completed = []
     with tempfile.TemporaryDirectory(prefix="trail-brief-") as home:
         case = Case(Path(home), args.bin.resolve(strict=True), args.git)
         h = history(case)
         if args.group in ("brief", "all"):
-            verify_brief(case, h)
+            completed.append(verify_brief(case, h))
             print("PASS brief: forks, exact citations, current reviews, path lookup and mirror")
         if args.group in ("readback", "all"):
-            verify_readback(case, h)
+            completed.append(verify_readback(case, h))
             print("PASS readback: independent reconstruction, changed authorship and passage bytes")
+    if args.group == "all":
+        finish("brief_cases", completed, ("brief", "readback"))
+    else:
+        assert completed == [args.group], completed
 
 
 if __name__ == "__main__":
